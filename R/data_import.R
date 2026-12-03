@@ -272,7 +272,7 @@ sister_pairs <- sister_pairs |>
 # 6. Import environmental predictors ---------------------------------------------
 
 # Read the GeoPackage prepared in jupyter notebook 'get_ndvi.ipynb'
-ndvi_sf <- st_read(here::here("python/ndvi_data.gpkg"))
+data_environment <- st_read(here::here("python/syntopy_env_pred.gpkg"))
 str(ndvi_sf)
 
 # 7. Import Avoniche and Avonet -------------------------------------------
