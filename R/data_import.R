@@ -21,6 +21,8 @@ library(diverge)
 library(sf)
 library(purrr)
 library(readxl)
+library(phytools)
+library(diverge)
 
 # 1. Preparing BBS data ---------------------------------------------------
 
@@ -91,8 +93,13 @@ sister_pairs <- diverge::extract_sisters(tree)
 dim(sister_pairs) # 96 species pairs
 
 # extract sister species age
+tree <- phytools::force.ultrametric(tree, method = "nnls")
+
 source(here::here("R/functions/extract_age.R"))
+
 sister_pairs <- extract_sister_ages(sister_pairs = sister_pairs, phylo_tree = tree)
+
+summary(sister_pairs)
 
 # 3. Get the species ranges from ebirdst ----------------------------------
 
@@ -183,19 +190,19 @@ ranges_sf <- dplyr::bind_rows(ranges)
 species_1 <- "Piranga flava"
 species_2 <- "Piranga rubra"
 
-ranges_sf |>
-  dplyr::filter(scientific_name %in% c(species_1, species_2)) |>
-  dplyr::filter(season == "breeding") |>
-  ggplot() +
-  geom_sf(aes(fill = scientific_name), alpha = 0.5, color = "black") +
-  theme_minimal() +
-  scale_fill_manual(
-    values = stats::setNames(c("firebrick", "steelblue"), c(species_1, species_2))
-  ) +
-  labs(
-    title = "Test Dataset Range Overlap",
-    fill = "Species"
-  )
+# ranges_sf |>
+#   dplyr::filter(scientific_name %in% c(species_1, species_2)) |>
+#   dplyr::filter(season == "breeding") |>
+#   ggplot() +
+#   geom_sf(aes(fill = scientific_name), alpha = 0.5, color = "black") +
+#   theme_minimal() +
+#   scale_fill_manual(
+#     values = stats::setNames(c("firebrick", "steelblue"), c(species_1, species_2))
+#   ) +
+#   labs(
+#     title = "Test Dataset Range Overlap",
+#     fill = "Species"
+#   )
 
 # 5. Check the number of valid pairs for analysis -------------------------
 
@@ -258,9 +265,15 @@ route_syntopy_summary <- route_syntopy_by_year |>
   dplyr::group_by(Year) |>
   dplyr::summarise(pairs_sharing_routes = dplyr::n_distinct(sp1, sp2))
 
+sister_pairs <- sister_pairs |>
+  dplyr::mutate(pair_id = paste(sp1, sp2, sep = "__")) |>
+  dplyr::select(sp1, sp2, pair_id)
+
 # 6. Import environmental predictors ---------------------------------------------
 
-# Extract data only for valid routes!
+# Read the GeoPackage prepared in jupyter notebook 'get_ndvi.ipynb'
+data_environment <- st_read(here::here("python/syntopy_env_pred.gpkg"))
+str(ndvi_sf)
 
 # 7. Import Avoniche and Avonet -------------------------------------------
 
@@ -273,6 +286,16 @@ avoniche <- avoniche |>
   dplyr::filter(Species2 %in% sister_names) |>
   dplyr::select(-Order2, -Avibase_id)
 
+pair_lookup <- sister_pairs |>
+  pivot_longer(
+    cols = c(sp1, sp2),
+    names_to = "role",
+    values_to = "Species2"
+  )
+
+avoniche <- avoniche |>
+  inner_join(pair_lookup, by = "Species2")
+
 # Avonet data
 # Available here: https://figshare.com/s/b990722d72a26b5bfead
 
@@ -282,15 +305,17 @@ avonet <- avonet |>
   dplyr::filter(Species2 %in% sister_names) |>
   dplyr::select(-Order2, -Avibase.ID2)
 
+avonet <- avonet |>
+  inner_join(pair_lookup, by = "Species2")
 
 # End list
 
 list(
   dat                   = dat,
-  sister_pairs          = sister_pairs,
   sympatric_pairs       = sympatric_pairs,
   ranges                = ranges,
   sister_names          = sister_names,
   avoniche              = avoniche,
-  avonet                = avonet
+  avonet                = avonet,
+  ndvi_sf               = ndvi_sf
 )
