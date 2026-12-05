@@ -269,11 +269,13 @@ sister_pairs <- sister_pairs |>
   dplyr::mutate(pair_id = paste(sp1, sp2, sep = "__")) |>
   dplyr::select(sp1, sp2, pair_id)
 
+sympatric_pairs_names <- c(sympatric_pairs$sp1,sympatric_pairs$sp2)
+
 # 6. Import environmental predictors ---------------------------------------------
 
 # Read the GeoPackage prepared in jupyter notebook 'get_ndvi.ipynb'
 data_environment <- st_read(here::here("python/syntopy_env_pred.gpkg"))
-str(ndvi_sf)
+str(data_environment)
 
 # 7. Import Avoniche and Avonet -------------------------------------------
 
@@ -283,7 +285,7 @@ str(ndvi_sf)
 avoniche <- read.csv(here::here("data/Avoniche2_eBird2021.csv"))
 
 avoniche <- avoniche |>
-  dplyr::filter(Species2 %in% sister_names) |>
+  dplyr::filter(Species2 %in% sympatric_pairs_names) |>
   dplyr::select(-Order2, -Avibase_id)
 
 pair_lookup <- sister_pairs |>
@@ -302,7 +304,7 @@ avoniche <- avoniche |>
 avonet <- readxl::read_excel("data/AVONET Supplementary dataset 1.xlsx",
                              sheet = "AVONET2_eBird")
 avonet <- avonet |>
-  dplyr::filter(Species2 %in% sister_names) |>
+  dplyr::filter(Species2 %in% sympatric_pairs_names) |>
   dplyr::select(-Order2, -Avibase.ID2)
 
 avonet <- avonet |>
@@ -314,8 +316,9 @@ list(
   dat                   = dat,
   sympatric_pairs       = sympatric_pairs,
   ranges                = ranges,
-  sister_names          = sister_names,
+  sympatric_pairs_names = sympatric_pairs_names,
+  sister_pairs          = sister_pairs,
   avoniche              = avoniche,
   avonet                = avonet,
-  ndvi_sf               = ndvi_sf
+  data_environment      = data_environment
 )

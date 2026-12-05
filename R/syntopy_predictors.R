@@ -26,6 +26,7 @@ library(FD)
 library(factoextra)
 library(gridExtra)
 library(corrplot)
+library(vegan)
 
 # 1. Syntopy at route scale ----------------------------------------
 
@@ -151,108 +152,209 @@ range_metrics <- range_metrics |>
 
 # 4. Environmental predictors ---------------------------------------------
 # list2env(c(data_import, syntopy_predictors), envir = environment())
-ndvi_yr <- ndvi_sf |>
-  dplyr::select(RTENO, Year, NDVI_filled) |>
+data_environment_yr <- data_environment |>
+  dplyr::select(RTENO, Year, NDVI_loc, NDVI_reg, canopy_height) |>
   dplyr::filter(Year == year)
 
-stop_data <- stop_counts |>
-  dplyr::left_join(ndvi_yr, by = c("RTENO"))
+# Map calculate_route_counts across all sympatric sister pairs
+source(here::here("R/functions/calculate_pair_var.R"))
+
+calculate_pair_var_set <- function(
+    variable_df,
+    variable_names,
+    pairs_df,
+    range_list,
+    bbs_dat,
+    season_filter = c("breeding", "resident"),
+    route_subset = "all_overlap",
+    level = "route"
+) {
+  # Check all requested variables exist upfront
+  missing_vars <- setdiff(variable_names, names(variable_df))
+  if (length(missing_vars) > 0) {
+    stop("Missing variables in variable_df: ", paste(missing_vars, collapse = ", "))
+  }
+
+  # Compute long table across all pairs x variables
+  long_res <- purrr::pmap_dfr(
+    list(sp1 = pairs_df$sp1, sp2 = pairs_df$sp2),
+    function(sp1, sp2) {
+      purrr::map_dfr(variable_names, function(vname) {
+        calculate_pair_var(
+          variable_df   = variable_df,
+          variable_name = vname,
+          sp1           = sp1,
+          sp2           = sp2,
+          range_list    = range_list,
+          bbs_dat       = bbs_dat,
+          season_filter = season_filter,
+          route_subset  = route_subset,
+          level         = level
+        )
+      })
+    }
+  )
+
+  # Pivot mean_val to wide format (one column per variable)
+  wide_means <- long_res |>
+    tidyr::pivot_wider(
+      id_cols     = c(sp1, sp2, n_routes_overlap, n_routes_used),
+      names_from  = variable_name,
+      values_from = mean_val
+    )
+
+  list(long = long_res, wide = wide_means)
+}
+
+variable_names <- c(
+  "NDVI_loc",
+  "NDVI_reg",
+  "canopy_height"
+)
+
+
+results <- calculate_pair_var_set(
+  variable_df   = data_environment_yr,
+  pairs_df = sympatric_pairs,
+  variable_names = variable_names,
+  range_list    = ranges,
+  bbs_dat       = dat_year,
+  route_subset  = "all_overlap",
+  level         = "route"
+)
+
+route_data_environment <- results$wide |>
+  dplyr::filter(n_routes_overlap != 0)
+
+stop_data_environment <- stop_counts |>
+  dplyr::left_join(data_environment_yr, by = c("RTENO"))
 
 # 5. Traits and niche similarity --------------------------------
 
-# Calculate Gower distance for Avoniche traits
+# Calculate Gower distance for traits from Avoniche
 avoniche_names <- avoniche$Species2
 
+# Diet dissimilarity
 dietary_categories <- avoniche |>
   dplyr::select(-Family2, -Inferred, -MainDiet, -MainNiche) |>
   dplyr::select(Species2, Pa, Pt, Ne, Se, Fr, In, Ap, Vt, Ca) |>
   tibble::column_to_rownames(var = "Species2")
 
-foraging_strategy <- avoniche |>
-  dplyr::select(-Family2, -Inferred, -MainDiet, -MainNiche, -Pa, -Pt, -Ne, -Se, -Fr, -In, -Ap, -Vt, -Ca) |>
-  tibble::column_to_rownames(var = "Species2")
-
 gd_diet <- FD::gowdis(dietary_categories)
-gd_fs <-  FD::gowdis(foraging_strategy)
 
 diet_matrix <- as.matrix(gd_diet)
 colnames(diet_matrix)[1:192] <- paste(avoniche_names)
 rownames(diet_matrix)[1:192] <- paste(avoniche_names)
 
+# Extract pairwise distance for each sister pair in diet (rowwise)
+pair_niche_dissimilarity <- sympatric_pairs |>
+  dplyr::rowwise() |>
+  dplyr::mutate(
+    gd_diet = dplyr::case_when(
+      !(sp1 %in% rownames(diet_matrix)) | !(sp2 %in% colnames(diet_matrix)) ~ NA_real_,
+      sp1 == sp2 ~ 0,
+      TRUE ~ diet_matrix[sp1, sp2]
+    )
+  ) |>
+  dplyr::ungroup()
+
+# Foraging strategy dissimilarity
+foraging_strategy <- avoniche |>
+  dplyr::select(-Family2, -Inferred, -MainDiet, -MainNiche, -Pa, -Pt, -Ne, -Se, -Fr, -In, -Ap, -Vt, -Ca) |>
+  tibble::column_to_rownames(var = "Species2")
+
+gd_fs <-  FD::gowdis(foraging_strategy)
+
 fs_matrix <- as.matrix(gd_fs)
 colnames(fs_matrix)[1:192] <- paste(avoniche_names)
 rownames(fs_matrix)[1:192] <- paste(avoniche_names)
 
-# Calculate PCA difference for selected traits
-
-# Gower habitaty
-
-traits <- c("Beak.Width", "Beak.Length_Culmen", "Beak.Length_Nares", "Beak.Depth")
-
-m <- avonet  |>
-  select(Species2, all_of(traits)) |>
-  pivot_longer(
-    cols = all_of(traits),
-    names_to = "trait",
-    values_to = "value"
+# Extract pairwise distance for each sister pair in diet (rowwise)
+pair_niche_dissimilarity <- pair_niche_dissimilarity |>
+  dplyr::rowwise() |>
+  dplyr::mutate(
+    gd_forag_strat = dplyr::case_when(
+      !(sp1 %in% rownames(fs_matrix)) | !(sp2 %in% colnames(fs_matrix)) ~ NA_real_,
+      sp1 == sp2 ~ 0,
+      TRUE ~ fs_matrix[sp1, sp2]
+    )
   ) |>
-  ggplot(aes(x = value)) +
-  geom_histogram(bins = 15, fill = "steelblue", color = "white", na.rm = TRUE) +
-  facet_wrap(~ trait, scales = "free") +
-  theme_minimal() +
-  labs(
-    title = "Distribution of Selected Traits Across Sister Species",
-    x = "Trait Measurement",
-    y = "Count"
+  dplyr::ungroup() |>
+  dplyr::select(-age_myr, -sympatry) |>
+  dplyr::mutate(pair_id = paste(sp1, sp2, sep = "__"))
+
+
+# Calculate trait dissimilarity from Avonet
+
+# Body mass: difference in logs of mass
+pair_mass_diff <- avonet |>
+  dplyr::select(Species2, Mass, pair_id, role) |>
+  dplyr::group_by(pair_id) |>
+  dplyr::summarise(
+    sp1 = dplyr::first(Species2),
+    sp2 = dplyr::last(Species2),
+    mass_1 = dplyr::first(Mass),
+    mass_2 = dplyr::last(Mass),
+    mass_diff = abs(log10(dplyr::first(Mass)) - log10(dplyr::last(Mass))),
+    .groups = "drop"
   )
-# m
+pair_diff_table <- pair_mass_diff |>
+  dplyr::left_join(
+    niche_dissimilarity |> dplyr::select(pair_id, gd_diet, gd_forag_strat),
+    by = "pair_id"
+  ) |>
+  dplyr::select(-mass_1, -mass_2)
+
+# PCA of beak differences
+beak_morph <- c("Beak.Width", "Beak.Length_Culmen", "Beak.Length_Nares", "Beak.Depth")
 
 traits_df <- avonet |>
-  dplyr::select(Species2, all_of(traits), pair_id, role)
+  dplyr::select(Species2, all_of(beak_morph), pair_id, role)
 summary(traits_df)
 
-res.pca <- prcomp(log(traits_df[, traits]))
+res.pca <- stats::prcomp(log10(traits_df[, beak_morph]))
 print(res.pca)
 summary(res.pca)
 
-# Visualise eigenvalues
-eig.val<-get_eigenvalue(res.pca)
-eig.val
-fviz_eig(res.pca, col.var="lightblue")
-# Results for variables
-var <- get_pca_var(res.pca)
-var
-head(var$cos2) # quality of representation of variables
-# corrplot(var$cos2, is.corr=FALSE)
-# fviz_pca_var(res.pca,
-#              col.var = "cos2", # Color by the quality of representation
-#              gradient.cols = c("darkorchid4", "gold", "darkorange"),
-#              repel = TRUE
-# )
+pair_pca_diff <- cbind(traits_df[, c("pair_id", "Species2")], res.pca$x[, 1:4]) |>
+  dplyr::group_by(pair_id) |>
+  dplyr::summarise(
+    sp1 = dplyr::first(Species2),
+    sp2 = dplyr::last(Species2),
+    PC1_diff = abs(diff(PC1)),
+    PC2_diff = abs(diff(PC2)),
+    PC3_diff = abs(diff(PC3)),
+    PC4_diff = abs(diff(PC4)),
+    # Using stats::dist() on PC1–PC2 (2D space):
+    PCA_Euclidean_Dist_12 = as.numeric(vegan::vegdist(cbind(PC1, PC2), method = "euclidean")),
+    # Using vegan::vegdist() on all 4 PCs (full 4D space):
+    PCA_Euclidean_Dist_all = as.numeric(vegan::vegdist(cbind(PC1, PC2, PC3, PC4), method = "euclidean")),
+    .groups = "drop"
+  )
 
+# Gower distance for habitats
+pair_habitat_diff <- avonet |>
+  dplyr::select(Species2, Habitat, pair_id) |>
+  dplyr::group_by(pair_id) |>
+  dplyr::filter(dplyr::n() == 2) |>
+  dplyr::summarise(
+    sp1 = dplyr::first(Species2),
+    sp2 = dplyr::last(Species2),
+    hab_1 = dplyr::first(Habitat),
+    hab_2 = dplyr::last(Habitat),
+    hab_diff = as.integer(dplyr::first(Habitat) != dplyr::last(Habitat)),
+    .groups = "drop"
+  )
 
-# Contributions of variables to PC1
-a<-fviz_contrib(res.pca, choice = "var", axes = 1)
-# Contributions of variables to PC2
-b<-fviz_contrib(res.pca, choice = "var", axes = 2)
-grid.arrange(a,b, ncol=2, top='Contribution of the variables to the first two PCs')
+# 6. Compile the final dataframes ---------------------------------------------
 
-# PCA results for species pairs
-# add PCA3
-# body mass = difference in logs of mass
-sister_pca_diff <- cbind(traits_df[, c("pair_id", "Species2")], res.pca$x[, 1:2]) |>
-  group_by(pair_id) |>
-  summarise(sp1 = first(Species2),
-            sp2 = last(Species2),
-            PC1_diff = abs(diff(PC1)),
-            PC2_diff = abs(diff(PC2)),
-            PCA_Euclidean_Dist = sqrt(diff(PC1)^2 + diff(PC2)^2),  # funkce dist vegan?
-            .groups = "drop")
 
 list(
   route_data = route_data,
   stop_data = stop_data,
   range_metrics = range_metrics,
   route_data_indicies = route_data_indicies,
-  stop_data_indicies = stop_data_indicies
+  stop_data_indicies = stop_data_indicies,
+  route_data_environment = route_data_environment,
+  stop_data_environment = stop_data_environment
 )
