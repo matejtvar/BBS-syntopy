@@ -160,8 +160,6 @@ calculate_pair_var <- function(
     sp1 = sp1,
     sp2 = sp2,
     variable_name = variable_name,
-    n_routes_overlap = n_overlap,
-    n_routes_used = dplyr::n_distinct(env_sub$RTENO),
     mean_val = mean(vals, na.rm = TRUE),
     sd_val = if (length(vals) > 1) stats::sd(vals, na.rm = TRUE) else NA_real_
   )

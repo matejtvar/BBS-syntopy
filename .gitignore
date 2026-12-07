@@ -19,3 +19,4 @@ BBS-syntopy.Rproj
 # Ignore the data and workspace folders
 datasets/
 workspace/
+output/

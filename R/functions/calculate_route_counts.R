@@ -88,6 +88,8 @@ calculate_route_counts <- function(sp1, sp2, range_list, bbs_dat, season_filter 
 
 
   return(tibble::tibble(
+    sp1 = sp1,
+    sp2 = sp2,
     N = N_routes,
     m1 = m1,
     m2 = m2,

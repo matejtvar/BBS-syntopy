@@ -2,11 +2,9 @@
 # Author: Matěj Tvarůžka
 # Description: Data analysis of syntopy predictors with BBS dataset
 # GitHub repository: https://github.com/matejtvar/BBS-syntopy
-
-here::i_am("R/data_import.R")
+here::i_am("R/import_data.R")
 library(here)
 here() # project path
-
 # To install from GitHub:
 #remotes::install_github("ebird/ebirdst")
 #remotes::install_github("trashbirdecology/bbsAssistant")
@@ -24,11 +22,10 @@ library(readxl)
 library(phytools)
 library(diverge)
 
-# 1. Preparing BBS data ---------------------------------------------------
+# 1. Preparing BBS data --------------------------------------------
 
 # Download BBS data
 # bbs <- grab_bbs_data()  Using bbsAssistent package
-
 here::here(load("data/bbs_data/bbs_dataset.RData")) # Release 2019
 
 # Define target years once
@@ -72,7 +69,7 @@ dat <- observations |>
   dplyr::inner_join(valid_routes_years, by = c("RTENO", "Year")) |>
   dplyr::relocate(RTENO, Year, Scientific_Name, geometry)
 
-# 2. Select sister taxa from the phylogeny -----------------------------------
+# 2. Select sister taxa from the phylogeny --------------------------
 
 # extract vector of species names
 species_names <- ebirdst::ebirdst_runs |>
@@ -85,7 +82,6 @@ tree <- clootl::extractTree(species = species_names,
                          taxonomy_year = 2023,
                          version = "1.5",
                          data_path= here::here("data/AvesDataLite-main"))
-
 # plot(tree, type = "fan", cex = 0.3, tip.color = "darkblue")
 
 # extract sister species pairs
@@ -95,21 +91,17 @@ dim(sister_pairs) # 96 species pairs
 # extract sister species age
 tree <- phytools::force.ultrametric(tree, method = "nnls")
 
-source(here::here("R/functions/extract_age.R"))
-
 sister_pairs <- extract_sister_ages(sister_pairs = sister_pairs, phylo_tree = tree)
-
 summary(sister_pairs)
 
-# 3. Get the species ranges from ebirdst ----------------------------------
-
-# extract vector of sister species names
+# 3. Get the species ranges from ebirdst ----------------------------
+# Extract vector of sister species names
 sp1 <- sister_pairs$sp1
 sp2 <- sister_pairs$sp2
 sister_names <- c(sp1,sp2)
 length(sister_names)
-# We need to get range data for 192 species
 
+# We need to get range data for 192 species
 # An access key is required to download eBird Status and Trends data
 # set_ebirdst_access_key("") at the website https://ebird.org/st/request
 # If you want to download range data, use the function below
@@ -158,23 +150,16 @@ failed <- which(sapply(ranges, is.null))
 if (length(failed) > 0) {
   warning(sprintf("%d species failed to load ranges", length(failed)))
 }
-
 # Assign species scientific names as list element names
 names(ranges) <- sister_names
-
 # Verify that indexing by species name now works
 ranges[["Passerina ciris"]]
-
 # Check if all element names match their internal scientific_name
 all(names(ranges) == sapply(ranges, function(x) x$scientific_name[1]))
 
-# 4. Calculate degree of sympatry -------------------------------------
-
-# Source function
-source(here::here("R/functions/calculate_sympatry.R"))
+# 4. Calculate degree of sympatry -----------------------------------
 
 # Calculate sympatry for every pair in sister_pairs
-
 sister_pairs <- sister_pairs |>
   dplyr::mutate(
     sympatry = map2_dbl(sp1, sp2, \(sp1, sp2) {
@@ -186,10 +171,8 @@ sister_pairs <- sister_pairs |>
 
 # Check with map
 ranges_sf <- dplyr::bind_rows(ranges)
-
 species_1 <- "Piranga flava"
 species_2 <- "Piranga rubra"
-
 # ranges_sf |>
 #   dplyr::filter(scientific_name %in% c(species_1, species_2)) |>
 #   dplyr::filter(season == "breeding") |>
@@ -204,11 +187,12 @@ species_2 <- "Piranga rubra"
 #     fill = "Species"
 #   )
 
-# 5. Check the number of valid pairs for analysis -------------------------
+# 5. Check the number of valid pairs for analysis -------------------
 
 # Filter sister pairs for sympatry threshold 5 %
 sympatric_pairs <- sister_pairs |>
-  dplyr::filter(sympatry > 5)
+  dplyr::filter(sympatry > 5) |>
+  dplyr::mutate(pair_id = paste(sp1, sp2, sep = "_"))
 nrow(sympatric_pairs)
 # There are 59 sympatric sister pairs in the data over the 3 selected years
 
@@ -226,7 +210,7 @@ species_by_year <- bbs_occurrences |>
 
 # Determine co-presence for each sympatric pair by year
 pairs_by_year <- sympatric_pairs |>
-  dplyr::cross_join(tibble::tibble(Year = c(2017, 2018, 2019))) |>
+  dplyr::cross_join(tibble::tibble(Year = target_years)) |>
   dplyr::left_join(
     species_by_year,
     by = c("sp1" = "Scientific_Name", "Year" = "Year")
@@ -253,62 +237,40 @@ annual_summary <- pairs_by_year |>
     both_detected_in_bbs = sum(both_present)
   )
 
-# Find routes where both sp1 and sp2 were observed in the same year
-route_syntopy_by_year <- sympatric_pairs |>
-  dplyr::inner_join(bbs_occurrences, by = c("sp1" = "Scientific_Name"),relationship = "many-to-many") |>
-  dplyr::inner_join(bbs_occurrences, by = c("sp2" = "Scientific_Name", "RTENO" = "RTENO", "Year" = "Year")) |>
-  dplyr::group_by(Year, sp1, sp2) |>
-  dplyr::summarise(n_shared_routes = dplyr::n(), .groups = "drop")
-
-# Summary count of sister pairs sharing at least one route per year
-route_syntopy_summary <- route_syntopy_by_year |>
-  dplyr::group_by(Year) |>
-  dplyr::summarise(pairs_sharing_routes = dplyr::n_distinct(sp1, sp2))
-
-sister_pairs <- sister_pairs |>
-  dplyr::mutate(pair_id = paste(sp1, sp2, sep = "__")) |>
-  dplyr::select(sp1, sp2, pair_id)
-
-sympatric_pairs_names <- c(sympatric_pairs$sp1,sympatric_pairs$sp2)
-
-# 6. Import environmental predictors ---------------------------------------------
+# 6. Import environmental predictors --------------------------------
 
 # Read the GeoPackage prepared in jupyter notebook 'get_ndvi.ipynb'
 data_environment <- st_read(here::here("python/syntopy_env_pred.gpkg"))
 str(data_environment)
 
-# 7. Import Avoniche and Avonet -------------------------------------------
+# 7. Import Avoniche and Avonet -------------------------------------
 
 # Avoniche data
 # Available here: https://datadryad.org/dataset/doi:10.5061/dryad.1zcrjdg56
-
 avoniche <- read.csv(here::here("data/Avoniche2_eBird2021.csv"))
 
-avoniche <- avoniche |>
-  dplyr::filter(Species2 %in% sympatric_pairs_names) |>
-  dplyr::select(-Order2, -Avibase_id)
-
-pair_lookup <- sister_pairs |>
-  pivot_longer(
+sympatric_pairs_names <- c(sympatric_pairs$sp1,sympatric_pairs$sp2)
+pair_lookup <- sympatric_pairs |>
+  dplyr::select(sp1, sp2, pair_id) |>
+  tidyr::pivot_longer(
     cols = c(sp1, sp2),
     names_to = "role",
     values_to = "Species2"
   )
 
 avoniche <- avoniche |>
+  dplyr::filter(Species2 %in% sympatric_pairs_names) |>
+  dplyr::select(-Order2, -Avibase_id) |>
   inner_join(pair_lookup, by = "Species2")
 
 # Avonet data
 # Available here: https://figshare.com/s/b990722d72a26b5bfead
-
 avonet <- readxl::read_excel("data/AVONET Supplementary dataset 1.xlsx",
                              sheet = "AVONET2_eBird")
 avonet <- avonet |>
   dplyr::filter(Species2 %in% sympatric_pairs_names) |>
-  dplyr::select(-Order2, -Avibase.ID2)
-
-avonet <- avonet |>
-  inner_join(pair_lookup, by = "Species2")
+  dplyr::select(-Order2, -Avibase.ID2) |>
+  dplyr::inner_join(pair_lookup, by = "Species2")
 
 # End list
 
@@ -316,8 +278,6 @@ list(
   dat                   = dat,
   sympatric_pairs       = sympatric_pairs,
   ranges                = ranges,
-  sympatric_pairs_names = sympatric_pairs_names,
-  sister_pairs          = sister_pairs,
   avoniche              = avoniche,
   avonet                = avonet,
   data_environment      = data_environment
