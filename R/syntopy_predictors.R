@@ -216,7 +216,7 @@ pair_niche_diff <- route_data |>
 
 #### Foraging strategy ----
 foraging_strategy <- avoniche |>
-  dplyr::select(-Family2, -Inferred, -MainDiet, -MainNiche, -Pa, -Pt, -Ne, -Se, -Fr, -In, -Ap, -Vt, -Ca) |>
+  dplyr::select(-Family2, -Inferred, -MainDiet, -MainNiche, -Pa, -Pt, -Ne, -Se, -Fr, -In, -Ap, -Vt, -Ca, -pair_id, -role) |>
   tibble::column_to_rownames(var = "Species2")
 
 gd_fs <-  FD::gowdis(foraging_strategy)
@@ -235,6 +235,51 @@ pair_niche_diff <- pair_niche_diff |>
     )
   ) |>
   dplyr::ungroup()
+
+### Specialization indicies ----
+# Levin's index for diet and foraging strategy
+levins_diet <- Levins(data = dietary_categories) |>
+  dplyr::rename(diet_specialization = Levins) |>
+  tibble::rownames_to_column(var = "Species") |>
+  dplyr::select(diet_specialization)
+specialization_df <- cbind(avonet, levins_diet)
+
+diet_specialization_diff <- specialization_df |>
+  dplyr::select(Species2, diet_specialization, pair_id, role) |>
+  dplyr::group_by(pair_id) |>
+  dplyr::summarise(
+    sp1 = dplyr::first(Species2),
+    sp2 = dplyr::last(Species2),
+    diet_specialization_1 = dplyr::first(diet_specialization),
+    diet_specialization_2 = dplyr::last(diet_specialization),
+    diet_specialization_diff = abs(dplyr::first(diet_specialization) - dplyr::last(diet_specialization)),
+    .groups = "drop"
+  )
+
+levins_for_strat <- Levins(data = foraging_strategy) |>
+  dplyr::rename(for_strat_specialization = Levins)
+levins_corr <- cor(levins_diet, levins_for_strat)
+
+levins_for_strat <- Levins(data = foraging_strategy) |>
+  dplyr::rename(for_strat_specialization = Levins) |>
+  tibble::rownames_to_column(var = "Species") |>
+  dplyr::select(for_strat_specialization)
+specialization_df <- cbind(specialization_df, levins_for_strat)
+
+for_strat_specialization_diff <- specialization_df |>
+  dplyr::select(Species2, for_strat_specialization, pair_id, role) |>
+  dplyr::group_by(pair_id) |>
+  dplyr::summarise(
+    sp1 = dplyr::first(Species2),
+    sp2 = dplyr::last(Species2),
+    for_strat_specialization_1 = dplyr::first(for_strat_specialization),
+    for_strat_specialization_2 = dplyr::last(for_strat_specialization),
+    for_strat_specialization_diff = abs(dplyr::first(for_strat_specialization) - dplyr::last(for_strat_specialization)),
+    .groups = "drop"
+  )
+
+# Pianka's index
+pianka_diet <- Pianka_safe(data = dietary_categories)
 
 ### Body mass ----
 #  difference in logs of mass
@@ -275,10 +320,6 @@ pair_pca_diff <- cbind(traits_df[, c("pair_id", "Species2")], res.pca$x[, 1:4]) 
     beak.PCA_dist = as.numeric(vegan::vegdist(cbind(PC1, PC2, PC3, PC4), method = "euclidean")),
     .groups = "drop"
   )
-### Specialization indicies
-# Levin's index
-
-# Pianka's index
 
 # 6. Compile the final dataframes ---------------------------------------------
 age.range.pred <- range_metrics |>

@@ -378,8 +378,92 @@ stop.brm.fit.3 <- brm(
   file     = file.path(out_dir, "stop_brm_fit_3")
 )
 
+stop.brm.fit.4 <- brm(
+  formula  = stop.brm.models[[4]],
+  data     = stop.model_df,
+  family   = fisher_hyper$family,
+  stanvars = fisher_hyper$stanvar,
+  prior    = model_priors,
+  init     = 0,     # Initializes all parameters at 0 for safe start
+  chains   = 4,
+  iter     = 3000,
+  warmup   = 2000,
+  cores    = 4,
+  file     = file.path(out_dir, "stop_brm_fit_4")
+)
+
+stop.brm.fit.5 <- brm(
+  formula  = stop.brm.models[[5]],
+  data     = stop.model_df,
+  family   = fisher_hyper$family,
+  stanvars = fisher_hyper$stanvar,
+  prior    = model_priors,
+  init     = 0,     # Initializes all parameters at 0 for safe start
+  chains   = 4,
+  iter     = 3000,
+  warmup   = 2000,
+  cores    = 4,
+  file     = file.path(out_dir, "stop_brm_fit_5")
+)
+
+stop.brm.fit.6 <- brm(
+  formula  = stop.brm.models[[6]],
+  data     = stop.model_df,
+  family   = fisher_hyper$family,
+  stanvars = fisher_hyper$stanvar,
+  prior    = model_priors,
+  init     = 0,     # Initializes all parameters at 0 for safe start
+  chains   = 4,
+  iter     = 3000,
+  warmup   = 2000,
+  cores    = 4,
+  file     = file.path(out_dir, "stop_brm_fit_6")
+)
+
+stop.brm.fit.7 <- brm(
+  formula  = stop.brm.models[[7]],
+  data     = stop.model_df,
+  family   = fisher_hyper$family,
+  stanvars = fisher_hyper$stanvar,
+  prior    = model_priors,
+  init     = 0,     # Initializes all parameters at 0 for safe start
+  chains   = 4,
+  iter     = 3000,
+  warmup   = 2000,
+  cores    = 4,
+  file     = file.path(out_dir, "stop_brm_fit_7")
+)
+
+stop.brm.fit.8 <- brm(
+  formula  = stop.brm.models[[8]],
+  data     = stop.model_df,
+  family   = fisher_hyper$family,
+  stanvars = fisher_hyper$stanvar,
+  prior    = model_priors,
+  init     = 0,     # Initializes all parameters at 0 for safe start
+  chains   = 4,
+  iter     = 3000,
+  warmup   = 2000,
+  cores    = 4,
+  file     = file.path(out_dir, "stop_brm_fit_8")
+)
+
+stop.brm.fit.9 <- brm(
+  formula  = stop.brm.models[[9]],
+  data     = stop.model_df,
+  family   = fisher_hyper$family,
+  stanvars = fisher_hyper$stanvar,
+  prior    = model_priors,
+  init     = 0,     # Initializes all parameters at 0 for safe start
+  chains   = 4,
+  iter     = 3000,
+  warmup   = 2000,
+  cores    = 4,
+  file     = file.path(out_dir, "stop_brm_fit_9")
+)
+
 stop.brm.fit.10 <- brm(
-  formula  = stop.brm.fit[[10]],
+  formula  = stop.brm.models[[10]],
   data     = stop.model_df,
   family   = fisher_hyper$family,
   stanvars = fisher_hyper$stanvar,
@@ -392,8 +476,12 @@ stop.brm.fit.10 <- brm(
   file     = file.path(out_dir, "stop_brm_fit_10")
 )
 
-summary(route.brm.fit.1)
-fixef(route.brm.fit.10)
-plot(route.brm.fit.2)
+summary(stop.brm.fit.4)
+fixef(stop.brm.fit.10)
+plot(stop.brm.fit.7)
 #bayesplot::mcmc_pairs(route.brm.fit.2)
+
+summary(stop_brm_fit_3)
+fixef(stop_brm_fit_3)
+plot(stop_brm_fit_3)
 

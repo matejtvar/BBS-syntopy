@@ -3,6 +3,8 @@
 /home/matejtvar/Documents/data_science/Bayesian_syntopy/scripts/FisherHyper.R="F0468D1A"
 /home/matejtvar/Documents/research/BBS-syntopy/.gitignore="BE3A5C1B"
 /home/matejtvar/Documents/research/BBS-syntopy/R/fit_models.R="2C3CA62B"
+/home/matejtvar/Documents/research/BBS-syntopy/R/functions/Levins_index.R="FD0EBF01"
+/home/matejtvar/Documents/research/BBS-syntopy/R/functions/Pianka_index.R="716E4F2C"
 /home/matejtvar/Documents/research/BBS-syntopy/R/functions/calculate_cen_dist.R="1DDF8E53"
 /home/matejtvar/Documents/research/BBS-syntopy/R/functions/calculate_pair_var.R="0DC05449"
 /home/matejtvar/Documents/research/BBS-syntopy/R/functions/calculate_pair_var_set.R="1A8479D9"
