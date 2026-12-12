@@ -169,13 +169,23 @@ sister_pairs <- sister_pairs |>
     })
   )
 
-# Check with map
-ranges_sf <- dplyr::bind_rows(ranges)
-species_1 <- "Piranga flava"
-species_2 <- "Piranga rubra"
+
+# 5. Check the number of valid pairs for analysis -------------------
+
+# Filter sister pairs for sympatry threshold 5 %
+sympatric_pairs <- sister_pairs |>
+  dplyr::filter(sympatry > 5) |>
+  dplyr::mutate(pair_id = paste(sp1, sp2, sep = "_"))
+nrow(sympatric_pairs)
+# There are 59 sympatric sister pairs in the data over the 3 selected years
+
+# Check range overlap visually with map
+# ranges_sf <- dplyr::bind_rows(ranges)
+# species_1 <- "Acridotheres tristis"
+# species_2 <- "Sturnus vulgaris"
 # ranges_sf |>
 #   dplyr::filter(scientific_name %in% c(species_1, species_2)) |>
-#   dplyr::filter(season == "breeding") |>
+#   dplyr::filter(season == "breeding" | season == "resident") |>
 #   ggplot() +
 #   geom_sf(aes(fill = scientific_name), alpha = 0.5, color = "black") +
 #   theme_minimal() +
@@ -187,14 +197,17 @@ species_2 <- "Piranga rubra"
 #     fill = "Species"
 #   )
 
-# 5. Check the number of valid pairs for analysis -------------------
+# There are some non-native species in the dataset that we want to exclude from the analysis
+non_native_4 <- c(
+  "Passer domesticus",
+  "Acridotheres tristis",
+  "Passer montanus",
+  "Sturnus vulgaris"
+)
 
-# Filter sister pairs for sympatry threshold 5 %
-sympatric_pairs <- sister_pairs |>
-  dplyr::filter(sympatry > 5) |>
-  dplyr::mutate(pair_id = paste(sp1, sp2, sep = "_"))
-nrow(sympatric_pairs)
-# There are 59 sympatric sister pairs in the data over the 3 selected years
+sympatric_pairs <- sympatric_pairs |>
+  dplyr::filter(!sp1 %in% non_native_4) |>
+  dplyr::filter(!sp2 %in% non_native_4)
 
 # Extract unique species-route-year occurrences from BBS data
 bbs_occurrences <- dat |>

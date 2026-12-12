@@ -6,6 +6,19 @@ library(GGally)
 source(here::here("R/functions/fisher_hyper_model.R"))
 fisher_hyper <- fisher_hyper_model(here::here("stan/fisher_hyper.stan"))
 
+
+# To Do
+#' find the non-native species - house sparrow, common myna
+#' explore the suspicious species with maps
+#' EDA with boxplots ggally library
+#' decide which models to include
+#' find the appropriate predictor transformations
+#' When to use the sqrt and log tranform?
+#' should I scale beak variables before PCA?
+#' make the decision board for the EDA and model selection
+#' use red and blue for different scales
+#' explore different plot: spider,
+
 # 1. Predictors check --------------------------------------------------
 
 a <- GGally::ggpairs(age.range.pred[,2:5])
