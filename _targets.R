@@ -81,7 +81,9 @@ list(
         calculate_symmetry,
         calculate_centroid_distance,
         calculate_pair_var,
-        calculate_pair_var_set
+        calculate_pair_var_set,
+        Levins,
+        Pianka
       )
       year <- analysis_year
       results <- env_pair_results

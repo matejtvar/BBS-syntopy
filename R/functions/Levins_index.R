@@ -18,7 +18,7 @@ Levins <- function(data, matrix = NULL, community = FALSE, abundance = FALSE) {
   if(nrow(data[!complete.cases(data),]) > 0) stop('NAs present in the data file.') # NAs
   if(missing(matrix)) { # Species
     d.prop <- data.frame(matrix(ncol = ncol(data), nrow = nrow(data))) # proportion
-    for (i in 1:nrow(d.prop)) {d.prop[i, ] <- data[i, ] / rowSums(data[i, ])}
+    for (i in 1:nrow(d.prop)) {d.prop[i, ] <- data[i, ] / rowSums(data[i, , drop = FALSE])}
     d.sq <- d.prop^2 # square
     d.ba <- data.frame(Levins = matrix(nrow = nrow(d.sq))) # Levins
     for (i in 1:nrow(d.ba)) {d.ba[i, 1] <- 1 - (1 / sum(d.sq[i, ]) - 1) / (ncol(d.sq) - 1)}
@@ -105,18 +105,18 @@ colnames in the community matrix, or the names differ.')
   } # else Species
 } # Levins
 ##### Examples:
-d <- data.frame(A1 = c(20,20,20,30, 90,100,90,90, 10,100,0,0), A2 = c(20,30,30,30, 10,0,10,5, 0,0,90,5),
-                A3 = c(30,20,30,20, 0,0,0,5, 0,0,10,90), A4 = c(30,30,20,20, 0,0,0,0, 90,0,0,5), B1 = c(30,30,40,40,
-                                                                                                        60,10,30,30, 10,50,40,50), B2 = c(30,40,30,20, 10,50,10,20, 70,20,0,0), B3 = c(40,30,30,40, 30,40,60,50,
-                                                                                                                                                                                       20,30,60,50)) ; rownames(d) <- c('Sp01','Sp02','Sp03','Sp04', 'Sp05','Sp06','Sp07','Sp08',
-                                                                                                                                                                                                                        'Sp09','Sp10','Sp11','Sp12') # data
-rowSums(d[, 1:4]) ; rowSums(d[, 5:7])
-m <- data.frame(Sp01 = c(6,0,0), Sp02 = c(10,0,0), Sp03 = c(1,0,0), Sp04 = c(2,0,0), Sp05 = c(0,2,0), Sp06
-                = c(0,4,0), Sp07 = c(0,12,0), Sp08 = c(0,3,0), Sp09 = c(0,0,1), Sp10 = c(0,0,5), Sp11 = c(0,0,10), Sp12 =
-                  c(0,0,15)) ; rownames(m) <- c('Loc1', 'Loc2', 'Loc3') # community matrix with number of individuals
-spp <- Levins(d[, 1:4]) # specialization of species
-comm <- data.frame(Levins(d[, 1:4], m)) # assemblage mean (original from Belmaker et al. 2012)
-Levins.abund <- Levins(d[, 1:4], m, abundance = T)[, 3] # assemblage mean with abundance
-Levins.community <- Levins(d[, 1:4], m, community = T)[, 2] # specialization of assemblages
-Levins.community.abund <- Levins(d[, 1:4], m, community = T, abundance = T)[, 3] # specialization of assemblages with abundance
-Levins.B <- Levins(d[, 5:7], m)[, 2] # trait B
+# d <- data.frame(A1 = c(20,20,20,30, 90,100,90,90, 10,100,0,0), A2 = c(20,30,30,30, 10,0,10,5, 0,0,90,5),
+#                 A3 = c(30,20,30,20, 0,0,0,5, 0,0,10,90), A4 = c(30,30,20,20, 0,0,0,0, 90,0,0,5), B1 = c(30,30,40,40,
+#                                                                                                         60,10,30,30, 10,50,40,50), B2 = c(30,40,30,20, 10,50,10,20, 70,20,0,0), B3 = c(40,30,30,40, 30,40,60,50,
+#                                                                                                                                                                                        20,30,60,50)) ; rownames(d) <- c('Sp01','Sp02','Sp03','Sp04', 'Sp05','Sp06','Sp07','Sp08',
+#                                                                                                                                                                                                                         'Sp09','Sp10','Sp11','Sp12') # data
+# rowSums(d[, 1:4]) ; rowSums(d[, 5:7])
+# m <- data.frame(Sp01 = c(6,0,0), Sp02 = c(10,0,0), Sp03 = c(1,0,0), Sp04 = c(2,0,0), Sp05 = c(0,2,0), Sp06
+#                 = c(0,4,0), Sp07 = c(0,12,0), Sp08 = c(0,3,0), Sp09 = c(0,0,1), Sp10 = c(0,0,5), Sp11 = c(0,0,10), Sp12 =
+#                   c(0,0,15)) ; rownames(m) <- c('Loc1', 'Loc2', 'Loc3') # community matrix with number of individuals
+# spp <- Levins(d[, 1:4]) # specialization of species
+# comm <- data.frame(Levins(d[, 1:4], m)) # assemblage mean (original from Belmaker et al. 2012)
+# Levins.abund <- Levins(d[, 1:4], m, abundance = T)[, 3] # assemblage mean with abundance
+# Levins.community <- Levins(d[, 1:4], m, community = T)[, 2] # specialization of assemblages
+# Levins.community.abund <- Levins(d[, 1:4], m, community = T, abundance = T)[, 3] # specialization of assemblages with abundance
+# Levins.B <- Levins(d[, 5:7], m)[, 2] # trait B

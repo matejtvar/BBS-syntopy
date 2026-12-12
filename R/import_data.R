@@ -237,13 +237,7 @@ annual_summary <- pairs_by_year |>
     both_detected_in_bbs = sum(both_present)
   )
 
-# 6. Import environmental predictors --------------------------------
-
-# Read the GeoPackage prepared in jupyter notebook 'get_ndvi.ipynb'
-data_environment <- st_read(here::here("python/syntopy_env_pred.gpkg"))
-str(data_environment)
-
-# 7. Import Avoniche and Avonet -------------------------------------
+# 6. Import Avoniche and Avonet -------------------------------------
 
 # Avoniche data
 # Available here: https://datadryad.org/dataset/doi:10.5061/dryad.1zcrjdg56
@@ -271,6 +265,20 @@ avonet <- avonet |>
   dplyr::filter(Species2 %in% sympatric_pairs_names) |>
   dplyr::select(-Order2, -Avibase.ID2) |>
   dplyr::inner_join(pair_lookup, by = "Species2")
+
+# 7. Import environmental predictors --------------------------------
+ranges_filtered <- ranges[names(ranges) %in% sympatric_pairs_names]
+ranges_filtered_sf <- ranges_filtered |>
+  purrr::map(\(x) sf::st_transform(x, 4326)) |>
+  dplyr::bind_rows(.id = "species") |>
+  sf::st_make_valid() |>
+  dplyr::filter(season == "breeding" | season == "resident")
+
+sf::st_write(ranges_filtered_sf, "ebirdst_ranges.geojson", delete_dsn = TRUE)
+
+# Read the GeoPackage prepared in jupyter notebook 'get_ndvi.ipynb'
+data_environment <- st_read(here::here("python/syntopy_env_pred.gpkg"))
+str(data_environment)
 
 # End list
 

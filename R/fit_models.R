@@ -92,7 +92,7 @@ route.brm.models <- list(
 )
 
 ### + fit models ----
-out_dir <- here::here("output", "route_level/brms_fits")
+out_dir <- load_rds_folder(here::here("output", "brms_fits/route_level"))
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 
 model_priors <- c(

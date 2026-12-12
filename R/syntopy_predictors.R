@@ -149,18 +149,7 @@ data_environment_yr <- data_environment |>
   dplyr::select(RTENO, Year, NDVI_loc, NDVI_reg, canopy_height) |>
   dplyr::filter(Year == year)
 
-
-# Calculate mean of environmental variable for each pair at route level
-# results <- calculate_pair_var_set(
-#   variable_df   = data_environment_yr,
-#   pairs_df      =   route_data,
-#   variable_names = variable_names,
-#   range_list    = ranges,
-#   bbs_dat       = dat_year,
-#   route_subset  = "all_overlap",
-#   level         = "route"
-# )
-# Mean for each pair for routes in sympatry
+# Mean for each pair for routes in sympatry taken from results
 route_data_environment <- results$wide |>
   dplyr::mutate(pair_id = paste(sp1, sp2, sep = "_"))
 # Mean for each route
@@ -203,7 +192,7 @@ colnames(diet_matrix)[1:118] <- paste(avoniche_names)
 rownames(diet_matrix)[1:118] <- paste(avoniche_names)
 
 # Extract pairwise distance for each sister pair in diet (rowwise)
-pair_niche_diff <- route_data |>
+diet_diff <- route_data |>
   dplyr::rowwise() |>
   dplyr::mutate(
     gd_diet = dplyr::case_when(
@@ -225,7 +214,7 @@ colnames(fs_matrix)[1:118] <- paste(avoniche_names)
 rownames(fs_matrix)[1:118] <- paste(avoniche_names)
 
 # Extract pairwise distance for each sister pair in diet (rowwise)
-pair_niche_diff <- pair_niche_diff |>
+pair_niche_diff <- diet_diff |>
   dplyr::rowwise() |>
   dplyr::mutate(
     gd_forag_strat = dplyr::case_when(
@@ -237,49 +226,40 @@ pair_niche_diff <- pair_niche_diff |>
   dplyr::ungroup()
 
 ### Specialization indicies ----
-# Levin's index for diet and foraging strategy
-levins_diet <- Levins(data = dietary_categories) |>
-  dplyr::rename(diet_specialization = Levins) |>
-  tibble::rownames_to_column(var = "Species") |>
-  dplyr::select(diet_specialization)
-specialization_df <- cbind(avonet, levins_diet)
+# Standardized Levins specialization (0 = generalist, 1 = specialist)
+# Pairwise Pianka’s niche overlap (Pianka 1973)
 
-diet_specialization_diff <- specialization_df |>
-  dplyr::select(Species2, diet_specialization, pair_id, role) |>
-  dplyr::group_by(pair_id) |>
-  dplyr::summarise(
-    sp1 = dplyr::first(Species2),
-    sp2 = dplyr::last(Species2),
-    diet_specialization_1 = dplyr::first(diet_specialization),
-    diet_specialization_2 = dplyr::last(diet_specialization),
-    diet_specialization_diff = abs(dplyr::first(diet_specialization) - dplyr::last(diet_specialization)),
-    .groups = "drop"
-  )
+# Extract a named numeric vector of species specialization scores
+levins_vec <- function(trait_data) {
+  df <- Levins(trait_data)
+  stats::setNames(as.numeric(df$Levins), rownames(df))
+}
 
-levins_for_strat <- Levins(data = foraging_strategy) |>
-  dplyr::rename(for_strat_specialization = Levins)
-levins_corr <- cor(levins_diet, levins_for_strat)
+s_diet  <- levins_vec(dietary_categories)
+s_forag <- levins_vec(foraging_strategy)
 
-levins_for_strat <- Levins(data = foraging_strategy) |>
-  dplyr::rename(for_strat_specialization = Levins) |>
-  tibble::rownames_to_column(var = "Species") |>
-  dplyr::select(for_strat_specialization)
-specialization_df <- cbind(specialization_df, levins_for_strat)
+pair_niche_diff <- pair_niche_diff |>
+  dplyr::mutate(
+    diet_spec_1    = unname(s_diet[sp1]),
+    diet_spec_2    = unname(s_diet[sp2]),
+    diet_spec_mean = dplyr::if_else(
+      sp1 == sp2,
+      diet_spec_1,
+      (diet_spec_1 + diet_spec_2) / 2
+    ),
 
-for_strat_specialization_diff <- specialization_df |>
-  dplyr::select(Species2, for_strat_specialization, pair_id, role) |>
-  dplyr::group_by(pair_id) |>
-  dplyr::summarise(
-    sp1 = dplyr::first(Species2),
-    sp2 = dplyr::last(Species2),
-    for_strat_specialization_1 = dplyr::first(for_strat_specialization),
-    for_strat_specialization_2 = dplyr::last(for_strat_specialization),
-    for_strat_specialization_diff = abs(dplyr::first(for_strat_specialization) - dplyr::last(for_strat_specialization)),
-    .groups = "drop"
-  )
+    forag_spec_1    = unname(s_forag[sp1]),
+    forag_spec_2    = unname(s_forag[sp2]),
+    forag_spec_mean = dplyr::if_else(
+      sp1 == sp2,
+      forag_spec_1,
+      (forag_spec_1 + forag_spec_2) / 2
+    ),
 
-# Pianka's index
-pianka_diet <- Pianka_safe(data = dietary_categories)
+    pianka_diet  = Pianka(sp1, sp2, dietary_categories),
+    pianka_forag = Pianka(sp1, sp2, foraging_strategy)
+  ) |>
+  dplyr::select(-diet_spec_1, -diet_spec_2, -forag_spec_1, -forag_spec_2)
 
 ### Body mass ----
 #  difference in logs of mass
@@ -321,7 +301,7 @@ pair_pca_diff <- cbind(traits_df[, c("pair_id", "Species2")], res.pca$x[, 1:4]) 
     .groups = "drop"
   )
 
-# 6. Compile the final dataframes ---------------------------------------------
+# Compile the final dataframes -------------------------
 age.range.pred <- range_metrics |>
   dplyr::rename(cen_dist = centroid_dist_km) |>
   dplyr::rename(pair_age = age_myr) |>
@@ -337,6 +317,7 @@ res.partition.pred <- pair_niche_diff |>
          dplyr::select(-sp1, -sp2), by = "pair_id" ) |>
   dplyr::select(-N, -m1, -m2, -k, -sp1, -sp2)
 
+habitat.pref.pred <-
 
 list(
   route_data = route_data,
