@@ -17,6 +17,9 @@ fisher_hyper <- fisher_hyper_model(here::here("stan/fisher_hyper.stan"))
 #' make the decision board for the EDA and model selection
 #' use red and blue for different scales
 #' explore different plot: spider,
+#' test interactions
+#'
+#'
 
 # 1. Predictors check --------------------------------------------------
 

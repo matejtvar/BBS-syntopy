@@ -61,14 +61,18 @@ route_data <- route_counts |>
 
 ####  Indicies ----
 # Calculate co-occurrence indicies for route counts
-calc_log_OR <- function(N, m1, m2, k){
+calc_log_OR <- function(N, m1, m2, k) {
+  valid <- is.finite(N) & is.finite(m1) & is.finite(m2) & is.finite(k) &
+    N >= 0 & m1 >= 0 & m1 <= N & m2 >= 0 & m2 <= N &
+    k >= max(0, m1 + m2 - N) & k <= min(m1, m2)
+
+  if (!all(valid)) stop("Invalid N, m1, m2, or k values", call. = FALSE)
+
   a <- k
   b <- m1 - k
   c <- m2 - k
   d <- N - m1 - m2 + k
-  # Haldane-Anscombe 0.5 continuity correction for empirical log-odds ratio
-  empirical_log_or <- log(((a + 0.5) * (d + 0.5)) / ((b + 0.5) * (c + 0.5)))
-  return(empirical_log_or)
+  log(((a + 0.5) * (d + 0.5)) / ((b + 0.5) * (c + 0.5)))
 }
 
 route_data_indicies <- route_data |>
@@ -154,8 +158,15 @@ route_data_environment <- results$wide |>
   dplyr::mutate(pair_id = paste(sp1, sp2, sep = "_"))
 # Mean for each route
 stop_data_environment <- stop_counts |>
-  dplyr::left_join(data_environment_yr, by = c("RTENO")) |>
-  dplyr::filter(m1 > 0 & m2 > 0)
+  dplyr::mutate(Year = year) |>
+  dplyr::mutate(pair_id = paste(sp1, sp2, sep = "_")) |>
+  dplyr::filter(m1 > 0 & m2 > 0) |>
+  dplyr::left_join(
+    data_environment |>
+      dplyr::select(RTENO, Year, NDVI_loc, NDVI_reg, canopy_height),
+    by = c("RTENO", "Year"),
+    relationship = "many-to-one"
+  )
 
 ####  Habitat selection ----
 # NDVI difference
@@ -217,11 +228,14 @@ diet_matrix <- as.matrix(FD::gowdis(dietary_categories))
 diet_diff <- route_data |>
   dplyr::rowwise() |>
   dplyr::mutate(
-    gd_diet = dplyr::case_when(
-      !(sp1 %in% rownames(diet_matrix)) | !(sp2 %in% colnames(diet_matrix)) ~ NA_real_,
-      sp1 == sp2 ~ 0,
-      TRUE ~ diet_matrix[sp1, sp2]
-    )
+    gd_diet = if (
+      sp1 %in% rownames(diet_matrix) &&
+      sp2 %in% colnames(diet_matrix)
+    ) {
+      if (sp1 == sp2) 0 else diet_matrix[sp1, sp2]
+    } else {
+      NA_real_
+    }
   ) |>
   dplyr::ungroup()
 
@@ -244,11 +258,14 @@ fs_matrix <- as.matrix(FD::gowdis(foraging_strategy))
 pair_niche_diff <- diet_diff |>
   dplyr::rowwise() |>
   dplyr::mutate(
-    gd_forag_strat = dplyr::case_when(
-      !(sp1 %in% rownames(fs_matrix)) | !(sp2 %in% colnames(fs_matrix)) ~ NA_real_,
-      sp1 == sp2 ~ 0,
-      TRUE ~ fs_matrix[sp1, sp2]
-    )
+    gd_forag_strat = if (
+      sp1 %in% rownames(fs_matrix) &&
+      sp2 %in% colnames(fs_matrix)
+    ) {
+      if (sp1 == sp2) 0 else fs_matrix[sp1, sp2]
+    } else {
+      NA_real_
+    }
   ) |>
   dplyr::ungroup()
 
@@ -283,8 +300,8 @@ pair_niche_diff <- pair_niche_diff |>
       (forag_spec_1 + forag_spec_2) / 2
     ),
 
-    pianka_diet  = Pianka(sp1, sp2, dietary_categories),
-    pianka_forag = Pianka(sp1, sp2, foraging_strategy)
+    overlap_diet  = Pianka(sp1, sp2, dietary_categories),
+    overlap_forag = Pianka(sp1, sp2, foraging_strategy)
   ) |>
   dplyr::select(-diet_spec_1, -diet_spec_2, -forag_spec_1, -forag_spec_2)
 
@@ -301,39 +318,90 @@ pair_mass_diff <- pair_traits_wide |>
   )
 
 ### PCA of beak differences ----
-beak_morph <- c("Beak.Width", "Beak.Length_Culmen", "Beak.Length_Nares", "Beak.Depth")
+beak_morph <- c(
+  "Beak.Width", "Beak.Length_Culmen",
+  "Beak.Length_Nares", "Beak.Depth"
+)
 
 traits_df <- avonet |>
-  dplyr::select(Species2, all_of(beak_morph), pair_id, role)
+  dplyr::select(pair_id, role, Species2, dplyr::all_of(beak_morph))
 
-res.pca <- stats::prcomp(log10(traits_df[, beak_morph]))
+# Each pair must have exactly one row for each species role.
+invalid_pairs <- traits_df |>
+  dplyr::count(pair_id, role, name = "n") |>
+  tidyr::complete(
+    pair_id,
+    role = c("sp1", "sp2"),
+    fill = list(n = 0)
+  ) |>
+  dplyr::filter(n != 1)
+
+if (nrow(invalid_pairs) > 0) {
+  stop("Each pair must have exactly one beak-trait row for roles sp1 and sp2")
+}
+
+beak_matrix <- traits_df |>
+  dplyr::select(dplyr::all_of(beak_morph)) |>
+  as.matrix()
+
+if (any(!is.finite(beak_matrix)) || any(beak_matrix <= 0)) {
+  stop("Beak measurements must be finite and positive before log10()")
+}
+
+# Log-transform measurements, then center and scale each trait for PCA.
+res.pca <- stats::prcomp(
+  log10(beak_matrix),
+  center = TRUE,
+  scale. = TRUE
+)
+
 print(res.pca)
 summary(res.pca)
 
-pair_pca_diff <- cbind(traits_df[, c("pair_id", "Species2")], res.pca$x[, 1:4]) |>
-  dplyr::group_by(pair_id) |>
-  dplyr::summarise(
-    sp1 = dplyr::first(Species2),
-    sp2 = dplyr::last(Species2),
-    beak.PC1_diff = abs(diff(PC1)),
-    beak.PC2_diff = abs(diff(PC2)),
-    beak.PC3_diff = abs(diff(PC3)),
-    beak.PC4_diff = abs(diff(PC4)),
-    # Using stats::dist() on PC1–PC2 (2D space):
-    beak.PCA_dist_1.2 = as.numeric(vegan::vegdist(cbind(PC1, PC2), method = "euclidean")),
-    # Using vegan::vegdist() on all 4 PCs (full 4D space):
-    beak.PCA_dist = as.numeric(vegan::vegdist(cbind(PC1, PC2, PC3, PC4), method = "euclidean")),
-    .groups = "drop"
+if (ncol(res.pca$x) < 4) {
+  stop("PCA produced fewer than four components; cannot calculate 4-PC distance")
+}
+
+# Scores remain in the same row order as traits_df.
+pca_scores <- tibble::as_tibble(res.pca$x[, 1:4, drop = FALSE])
+
+pair_pca_diff <- dplyr::bind_cols(
+  traits_df |> dplyr::select(pair_id, role, Species2),
+  pca_scores
+) |>
+  tidyr::pivot_wider(
+    id_cols = pair_id,
+    names_from = role,
+    values_from = c(Species2, PC1, PC2, PC3, PC4),
+    names_glue = "{.value}_{role}"
+  ) |>
+  dplyr::transmute(
+    pair_id,
+    sp1 = Species2_sp1,
+    sp2 = Species2_sp2,
+    beak.PC1_diff = abs(PC1_sp1 - PC1_sp2),
+    beak.PC2_diff = abs(PC2_sp1 - PC2_sp2),
+    beak.PC3_diff = abs(PC3_sp1 - PC3_sp2),
+    beak.PC4_diff = abs(PC4_sp1 - PC4_sp2),
+    beak.PCA_dist_1.2 = sqrt(
+      (PC1_sp1 - PC1_sp2)^2 + (PC2_sp1 - PC2_sp2)^2
+    ),
+    beak.PCA_dist = sqrt(
+      (PC1_sp1 - PC1_sp2)^2 +
+        (PC2_sp1 - PC2_sp2)^2 +
+        (PC3_sp1 - PC3_sp2)^2 +
+        (PC4_sp1 - PC4_sp2)^2
+    )
   )
 
 # Compile the final dataframes -------------------------
-age.range.pred <- range_metrics |>
+age_range_pred <- range_metrics |>
   dplyr::rename(cen_dist = centroid_dist_km) |>
   dplyr::rename(pair_age = age_myr) |>
   dplyr::mutate(pair_id = paste(sp1, sp2, sep = "_")) |>
   dplyr::select(pair_id, sympatry, symmetry, cen_dist, pair_age)
 
-res.partition.pred <- pair_niche_diff |>
+res_partition_pred <- pair_niche_diff |>
   dplyr::rename(diet = gd_diet,
                 forag_strat = gd_forag_strat) |>
   dplyr::left_join(pair_mass_diff |>
@@ -342,23 +410,28 @@ res.partition.pred <- pair_niche_diff |>
          dplyr::select(-sp1, -sp2), by = "pair_id" ) |>
   dplyr::select(-N, -m1, -m2, -k, -sp1, -sp2)
 
-#habitat.pref.pred <-
+route_habitat_energy_pred <- pair_habitat_diff |>
+  dplyr::select(pair_id, hab_diff) |>
+  dplyr::left_join(route_data_environment |>
+         dplyr::select(pair_id, NDVI_loc, NDVI_reg, canopy_height), by = "pair_id")
 
+stop_habitat_energy_pred <- pair_habitat_diff |>
+  dplyr::select(pair_id, hab_diff, sp1, sp2) |>
+  dplyr::left_join(stop_data_environment |>
+         dplyr::select(pair_id, sp1, sp2, NDVI_loc, NDVI_reg, canopy_height), by = c("pair_id", "sp1", "sp2"))
 
-write.csv(age.range.pred, "output/predictors/AgeRange.csv")
-write.csv(res.partition.pred, "output/predictors/ResourcePartition.csv")
-write.csv(route_data, "output/predictors/RouteData.csv")
-write.csv(stop_data, "output/predictors/StopData.csv")
-
-
+write.csv(age_range_pred, "output/predictors/AgeRange.csv")
+write.csv(res_partition_pred, "output/predictors/ResourcePartition.csv")
+write.csv(route_habitat_energy_pred, "output/predictors/RouteHabitatEnergy.csv")
+write.csv(stop_habitat_energy_pred, "output/predictors/StopHabitatEnergy.csv")
 
 list(
   route_data = route_data,
   stop_data = stop_data,
-  age.range.pred = age.range.pred,
-  res.partition.pred = res.partition.pred,
+  age_range_pred = age_range_pred,
+  res_partition_pred = res_partition_pred,
   route_data_indicies = route_data_indicies,
   stop_data_indicies = stop_data_indicies,
-  route_data_environment = route_data_environment,
-  stop_data_environment = stop_data_environment
+  route_habitat_energy_pred = route_habitat_energy_pred,
+  stop_habitat_energy_pred = stop_habitat_energy_pred
 )
