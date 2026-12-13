@@ -2,6 +2,25 @@ library(ggplot2)
 library(dplyr)
 library(brms)
 
+# Check range overlap visually with map
+ranges_sf <- dplyr::bind_rows(ranges)
+species_1 <- "Acridotheres tristis"
+species_2 <- "Sturnus vulgaris"
+ranges_sf |>
+  dplyr::filter(scientific_name %in% c(species_1, species_2)) |>
+  dplyr::filter(season == "breeding" | season == "resident") |>
+  ggplot() +
+  geom_sf(aes(fill = scientific_name), alpha = 0.5, color = "black") +
+  theme_minimal() +
+  scale_fill_manual(
+    values = stats::setNames(c("firebrick", "steelblue"), c(species_1, species_2))
+  ) +
+  labs(
+    title = "Test Dataset Range Overlap",
+    fill = "Species"
+  )
+
+
 # Helper: extract posterior mean (Estimate) and 95% CrI (Q2.5, Q97.5)
 # from a brmsfit object for specific term names (excluding Intercept)
 extract_brms_terms <- function(fit, scale_label, terms = NULL) {

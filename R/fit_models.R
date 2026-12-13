@@ -7,9 +7,8 @@ source(here::here("R/functions/fisher_hyper_model.R"))
 fisher_hyper <- fisher_hyper_model(here::here("stan/fisher_hyper.stan"))
 
 
-# To Do
-#' find the non-native species - house sparrow, common myna
-#' explore the suspicious species with maps
+### To Do
+
 #' EDA with boxplots ggally library
 #' decide which models to include
 #' find the appropriate predictor transformations

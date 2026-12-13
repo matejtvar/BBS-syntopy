@@ -154,7 +154,8 @@ route_data_environment <- results$wide |>
   dplyr::mutate(pair_id = paste(sp1, sp2, sep = "_"))
 # Mean for each route
 stop_data_environment <- stop_counts |>
-  dplyr::left_join(data_environment_yr, by = c("RTENO"))
+  dplyr::left_join(data_environment_yr, by = c("RTENO")) |>
+  dplyr::filter(m1 > 0 & m2 > 0)
 
 ####  Habitat selection ----
 # NDVI difference
@@ -162,17 +163,37 @@ stop_data_environment <- stop_counts |>
 # Canopy difference
 
 # Habitat difference
-pair_habitat_diff <- avonet |>
-  dplyr::select(Species2, Habitat, pair_id) |>
-  dplyr::group_by(pair_id) |>
-  dplyr::filter(dplyr::n() == 2) |>
-  dplyr::summarise(
-    sp1 = dplyr::first(Species2),
-    sp2 = dplyr::last(Species2),
-    hab_1 = dplyr::first(Habitat),
-    hab_2 = dplyr::last(Habitat),
-    hab_diff = as.integer(dplyr::first(Habitat) != dplyr::last(Habitat)),
-    .groups = "drop"
+pair_traits <- avonet |>
+  dplyr::select(pair_id, role, Species2, Habitat, Mass)
+
+invalid_roles <- pair_traits |>
+  dplyr::count(pair_id, role, name = "n") |>
+  tidyr::complete(
+    pair_id,
+    role = c("sp1", "sp2"),
+    fill = list(n = 0)
+  ) |>
+  dplyr::filter(n != 1)
+
+if (nrow(invalid_roles) > 0) {
+  stop("Each pair must have exactly one avonet row for role sp1 and sp2")
+}
+
+pair_traits_wide <- pair_traits |>
+  tidyr::pivot_wider(
+    names_from = role,
+    values_from = c(Species2, Habitat, Mass),
+    names_glue = "{.value}_{role}"
+  )
+
+pair_habitat_diff <- pair_traits_wide |>
+  dplyr::transmute(
+    pair_id,
+    sp1 = Species2_sp1,
+    sp2 = Species2_sp2,
+    hab_1 = Habitat_sp1,
+    hab_2 = Habitat_sp2,
+    hab_diff = as.integer(Habitat_sp1 != Habitat_sp2)
   )
 
 # 5. Traits and niche similarity --------------------------------
@@ -186,10 +207,11 @@ dietary_categories <- avoniche |>
   dplyr::select(Species2, Pa, Pt, Ne, Se, Fr, In, Ap, Vt, Ca) |>
   tibble::column_to_rownames(var = "Species2")
 
-gd_diet <- FD::gowdis(dietary_categories)
-diet_matrix <- as.matrix(gd_diet)
-colnames(diet_matrix)[1:118] <- paste(avoniche_names)
-rownames(diet_matrix)[1:118] <- paste(avoniche_names)
+if (anyDuplicated(rownames(dietary_categories))) {
+  stop("Dietary trait data has duplicate species names")
+}
+
+diet_matrix <- as.matrix(FD::gowdis(dietary_categories))
 
 # Extract pairwise distance for each sister pair in diet (rowwise)
 diet_diff <- route_data |>
@@ -205,13 +227,18 @@ diet_diff <- route_data |>
 
 #### Foraging strategy ----
 foraging_strategy <- avoniche |>
-  dplyr::select(-Family2, -Inferred, -MainDiet, -MainNiche, -Pa, -Pt, -Ne, -Se, -Fr, -In, -Ap, -Vt, -Ca, -pair_id, -role) |>
+  dplyr::select(
+    -Family2, -Inferred, -MainDiet, -MainNiche,
+    -Pa, -Pt, -Ne, -Se, -Fr, -In, -Ap, -Vt, -Ca,
+    -pair_id, -role
+  ) |>
   tibble::column_to_rownames(var = "Species2")
 
-gd_fs <-  FD::gowdis(foraging_strategy)
-fs_matrix <- as.matrix(gd_fs)
-colnames(fs_matrix)[1:118] <- paste(avoniche_names)
-rownames(fs_matrix)[1:118] <- paste(avoniche_names)
+if (anyDuplicated(rownames(foraging_strategy))) {
+  stop("Foraging strategy data has duplicate species names")
+}
+
+fs_matrix <- as.matrix(FD::gowdis(foraging_strategy))
 
 # Extract pairwise distance for each sister pair in diet (rowwise)
 pair_niche_diff <- diet_diff |>
@@ -263,16 +290,14 @@ pair_niche_diff <- pair_niche_diff |>
 
 ### Body mass ----
 #  difference in logs of mass
-pair_mass_diff <- avonet |>
-  dplyr::select(Species2, Mass, pair_id, role) |>
-  dplyr::group_by(pair_id) |>
-  dplyr::summarise(
-    sp1 = dplyr::first(Species2),
-    sp2 = dplyr::last(Species2),
-    mass_1 = dplyr::first(Mass),
-    mass_2 = dplyr::last(Mass),
-    mass_diff = abs(log10(dplyr::first(Mass)) - log10(dplyr::last(Mass))),
-    .groups = "drop"
+pair_mass_diff <- pair_traits_wide |>
+  dplyr::transmute(
+    pair_id,
+    sp1 = Species2_sp1,
+    sp2 = Species2_sp2,
+    mass_1 = Mass_sp1,
+    mass_2 = Mass_sp2,
+    mass_diff = abs(log10(Mass_sp1) - log10(Mass_sp2))
   )
 
 ### PCA of beak differences ----
@@ -317,7 +342,15 @@ res.partition.pred <- pair_niche_diff |>
          dplyr::select(-sp1, -sp2), by = "pair_id" ) |>
   dplyr::select(-N, -m1, -m2, -k, -sp1, -sp2)
 
-habitat.pref.pred <-
+#habitat.pref.pred <-
+
+
+write.csv(age.range.pred, "output/predictors/AgeRange.csv")
+write.csv(res.partition.pred, "output/predictors/ResourcePartition.csv")
+write.csv(route_data, "output/predictors/RouteData.csv")
+write.csv(stop_data, "output/predictors/StopData.csv")
+
+
 
 list(
   route_data = route_data,

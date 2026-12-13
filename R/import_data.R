@@ -20,13 +20,12 @@ library(sf)
 library(purrr)
 library(readxl)
 library(phytools)
-library(diverge)
 
 # 1. Preparing BBS data --------------------------------------------
 
 # Download BBS data
 # bbs <- grab_bbs_data()  Using bbsAssistent package
-here::here(load("data/bbs_data/bbs_dataset.RData")) # Release 2019
+load(here::here("data/bbs_data/bbs_dataset.RData")) # Release 2019
 
 # Define target years once
 target_years <- c(2017, 2018, 2019)
@@ -169,7 +168,6 @@ sister_pairs <- sister_pairs |>
     })
   )
 
-
 # 5. Check the number of valid pairs for analysis -------------------
 
 # Filter sister pairs for sympatry threshold 5 %
@@ -208,6 +206,7 @@ non_native_4 <- c(
 sympatric_pairs <- sympatric_pairs |>
   dplyr::filter(!sp1 %in% non_native_4) |>
   dplyr::filter(!sp2 %in% non_native_4)
+# After filtering, there are 57 sympatric sister pairs in the data over the 3 selected years
 
 # Extract unique species-route-year occurrences from BBS data
 bbs_occurrences <- dat |>
@@ -279,15 +278,17 @@ avonet <- avonet |>
   dplyr::select(-Order2, -Avibase.ID2) |>
   dplyr::inner_join(pair_lookup, by = "Species2")
 
-# 7. Import environmental predictors --------------------------------
-ranges_filtered <- ranges[names(ranges) %in% sympatric_pairs_names]
-ranges_filtered_sf <- ranges_filtered |>
-  purrr::map(\(x) sf::st_transform(x, 4326)) |>
-  dplyr::bind_rows(.id = "species") |>
-  sf::st_make_valid() |>
-  dplyr::filter(season == "breeding" | season == "resident")
+# 7. Import environmental predictors ---------------------------
 
-sf::st_write(ranges_filtered_sf, "ebirdst_ranges.geojson", delete_dsn = TRUE)
+# Use later to import habitat selection data
+# ranges_filtered <- ranges[names(ranges) %in% sympatric_pairs_names]
+# ranges_filtered_sf <- ranges_filtered |>
+#   purrr::map(\(x) sf::st_transform(x, 4326)) |>
+#   dplyr::bind_rows(.id = "species") |>
+#   sf::st_make_valid() |>
+#   dplyr::filter(season == "breeding" | season == "resident")
+
+# sf::st_write(ranges_filtered_sf, "ebirdst_ranges.geojson", delete_dsn = TRUE)
 
 # Read the GeoPackage prepared in jupyter notebook 'get_ndvi.ipynb'
 data_environment <- st_read(here::here("python/syntopy_env_pred.gpkg"))
