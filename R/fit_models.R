@@ -7,496 +7,273 @@ source(here::here("R/functions/fisher_hyper_model.R"))
 fisher_hyper <- fisher_hyper_model(here::here("stan/fisher_hyper.stan"))
 
 
-### To Do
-
-#' EDA with boxplots ggally library
-#' decide which models to include
-#' find the appropriate predictor transformations
-#' When to use the sqrt and log tranform?
-#' should I scale beak variables before PCA?
-#' make the decision board for the EDA and model selection
-#' use red and blue for different scales
-#' explore different plot: spider,
-#' test interactions
-#'
-#'
-
 # 1. Predictors check --------------------------------------------------
 
-a <- GGally::ggpairs(age.range.pred[,2:5])
-b <- GGally::ggpairs(res.partition.pred[,2:10])
-c <- GGally::ggpairs(stop_data_environment[,9:11])
-d <- GGally::ggpairs(route_data_environment[,3:5])
+a <- GGally::ggpairs(syntopy_predictors$age_range_pred[,2:5])
+b <- GGally::ggpairs(syntopy_predictors$res_partition_pred[,2:7])
+c <- GGally::ggpairs(syntopy_predictors$res_partition_pred[,8:15])
+d <- GGally::ggpairs(syntopy_predictors$stop_habitat_energy_pred[, c("hab_diff", "NDVI_loc", "NDVI_reg", "canopy_height")])
+e <- GGally::ggpairs(syntopy_predictors$route_habitat_energy_pred[, c("hab_diff", "NDVI_loc", "NDVI_reg", "canopy_height")])
 
-# Sanity checks for physical bounds
-stopifnot(all(route_data$k >= (route_data$m1 + route_data$m2 - route_data$N)))
-stopifnot(all(route_data$k <= route_data$m1))
-stopifnot(all(route_data$k <= route_data$m2))
-stopifnot(all(route_data$N > 0))
-
-# 2. Route-scale models ----------------------------------------------------
-route.model_df <- syntopy_predictors$route_data |>
-  dplyr::left_join(syntopy_predictors$age.range.pred, by = "pair_id") |>
-  dplyr::left_join(syntopy_predictors$res.partition.pred, by = "pair_id") |>
-  dplyr::left_join(
-    syntopy_predictors$route_data_environment,
-    by = c("sp1", "sp2", "pair_id")
-  )
+# Standardize pair-level predictors once across unique pairs
+# (keeps 1-SD units identical between Route and Stop scales)
 z <- function(x) as.numeric(scale(x))
 
-route.model_df <- route.model_df |>
+age_range_z <- syntopy_predictors$age_range_pred |>
   dplyr::mutate(
-    pair_age_z          = z(pair_age),
-    sympatry_z          = z(sympatry),
-    symmetry_z          = z(symmetry),
-    sqrt_cen_dist_z     = z(sqrt(cen_dist)),
-    mass_diff_z         = z(mass_diff),
-    sqrt_mass_diff_z    = z(sqrt(mass_diff)),
-    diet_z              = z(diet),
-    sqrt_diet_z         = z(sqrt(diet)),
-    forag_strat_z       = z(forag_strat),
-    sqrt_beak.PC1_diff_z     = z(sqrt(beak.PC1_diff)),
-    sqrt_beak.PC2_diff_z     = z(sqrt(beak.PC2_diff)),
-    sqrt_beak.PC3_diff_z     = z(sqrt(beak.PC3_diff)),
-    sqrt_beak.PCA_dist_z     = z(sqrt(beak.PCA_dist)),
-    canopy_height_z     = z(canopy_height),
-    sqrt_canopy_height_z = z(sqrt(canopy_height)),
-    NDVI_loc_z          = z(NDVI_loc)
+    pair_age_z      = z(pair_age),
+    sympatry_z      = z(sympatry),
+    symmetry_z      = z(symmetry),
+    sqrt_cen_dist_z = z(sqrt(cen_dist))
   )
-### + model formulas ----
-route.brm.models <- list(
-  # 1. Age-range metrics
-  k | vint(m1, m2, N) ~
-    pair_age_z + sympatry_z + symmetry_z + sqrt_cen_dist_z,
 
-  # 2. Resource partitioning: body mass + diet
-  k | vint(m1, m2, N) ~
-    pair_age_z + sympatry_z + mass_diff_z + diet_z,
+res_partition_z <- syntopy_predictors$res_partition_pred |>
+  dplyr::mutate(
+    sqrt_mass_diff_z     = z(sqrt(mass_diff)),
+    log_mass_mean_z      = z(log10(mass_mean)),
+    diet_z               = z(diet),
+    forag_strat_z        = z(forag_strat),
+    diet_spec_mean_z     = z(diet_spec_mean),
+    forag_spec_mean_z    = z(forag_spec_mean),
+    sqrt_beak.PCA_dist_z = z(sqrt(beak.PCA_dist)),
+    sqrt_beak.PC1_diff_z = z(sqrt(beak.PC1_diff)),
+    sqrt_beak.PC2_diff_z = z(sqrt(beak.PC2_diff)),
+    sqrt_beak.PC3_diff_z = z(sqrt(beak.PC3_diff))
+  )
 
-  # 3. Resource partitioning: body mass + foraging strategy
-  k | vint(m1, m2, N) ~
-    pair_age_z + sympatry_z + mass_diff_z + forag_strat_z,
-
-  # 4. Resource partitioning: sqrt(mass_diff) + foraging strategy
-  k | vint(m1, m2, N) ~
-    pair_age_z + sympatry_z + sqrt_mass_diff_z + forag_strat_z,
-
-  # 5. Resource partitioning: sqrt(beak.PC1_diff) + foraging strategy
-  k | vint(m1, m2, N) ~
-    pair_age_z + sympatry_z + sqrt_beak.PC1_diff_z + forag_strat_z,
-
-  # 6. Resource partitioning: sqrt(beak.PC1_diff) + sqrt(beak.PC2_diff) + sqrt(beak.PC3_diff)
-  k | vint(m1, m2, N) ~
-    pair_age_z + sympatry_z + sqrt_beak.PC1_diff_z + sqrt_beak.PC2_diff_z + sqrt_beak.PC3_diff_z,
-
-  # 7. Resource partitioning: sqrt(beak.PCA_dist) + foraging strategy
-  k | vint(m1, m2, N) ~
-    pair_age_z + sympatry_z + sqrt_beak.PCA_dist_z + forag_strat_z,
-
-  # 8. Energy: canopy height
-  k | vint(m1, m2, N) ~
-    pair_age_z + sympatry_z + canopy_height_z,
-
-  # 9. Energy: sqrt(canopy_height)
-  k | vint(m1, m2, N) ~
-    pair_age_z + sympatry_z + sqrt_canopy_height_z,
-
-  # 10. Energy: local NDVI
-  k | vint(m1, m2, N) ~
-    pair_age_z + sympatry_z + NDVI_loc_z
-)
-
-### + fit models ----
-out_dir <- load_rds_folder(here::here("output", "brms_fits/route_level"))
-dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+pair_hab_z <- syntopy_predictors$route_habitat_energy_pred |>
+  dplyr::select(pair_id, hab_diff) |>
+  dplyr::mutate(hab_diff_z = z(hab_diff))
 
 model_priors <- c(
   prior(normal(0, 3), class = "b"),        # Prior for predictors
   prior(normal(0, 3), class = "Intercept") # Prior for the Intercept
 )
 
-route.brm.fit.1 <- brm(
-  formula  = route.brm.models[[1]],
-  data     = route.model_df,
-  family   = fisher_hyper$family,
-  stanvars = fisher_hyper$stanvar,
-  prior    = model_priors,
-  init     = 0,     # Initializes all parameters at 0 for safe start
-  chains   = 4,
-  iter     = 3000,
-  warmup   = 2000,
-  cores    = 4,
-  file     = file.path(out_dir, "route_brm_fit_1")
+# 2. Route-scale models ----------------------------------------------------
+
+# Sanity checks for physical bounds
+stopifnot(all(syntopy_predictors$route_data$k >= (syntopy_predictors$route_data$m1 + syntopy_predictors$route_data$m2 - syntopy_predictors$route_data$N)))
+stopifnot(all(syntopy_predictors$route_data$k <= syntopy_predictors$route_data$m1))
+stopifnot(all(syntopy_predictors$route_data$k <= syntopy_predictors$route_data$m2))
+stopifnot(all(syntopy_predictors$route_data$N > 0))
+
+route.model_df <- syntopy_predictors$route_data |>
+  dplyr::left_join(age_range_z,     by = "pair_id", relationship = "one-to-one") |>
+  dplyr::left_join(res_partition_z, by = "pair_id", relationship = "one-to-one") |>
+  dplyr::left_join(pair_hab_z,      by = "pair_id", relationship = "one-to-one") |>
+  dplyr::left_join(
+    syntopy_predictors$route_habitat_energy_pred |>
+      dplyr::select(pair_id, NDVI_loc, canopy_height),
+    by = "pair_id",
+    relationship = "one-to-one"
+  ) |>
+  dplyr::mutate(
+    sqrt_canopy_height_z = z(sqrt(canopy_height)),
+    NDVI_loc_z           = z(NDVI_loc)
+  )
+
+### + model formulas ----
+route.brm.models <- list(
+  # 1. Age-range metrics
+  M1_age_range = k | vint(m1, m2, N) ~
+    pair_age_z + sympatry_z + symmetry_z + sqrt_cen_dist_z,
+
+  # 2. Habitat selection
+  M2_habitat = k | vint(m1, m2, N) ~
+    pair_age_z + sympatry_z + hab_diff_z,
+
+  # 3. Resource partitioning: sqrt(mass_diff) + diet + foraging strategy
+  M3a_res_mass = k | vint(m1, m2, N) ~
+    pair_age_z + sympatry_z + sqrt_mass_diff_z + diet_z + forag_strat_z,
+
+  # 4. Resource partitioning: sqrt(beak.PCA_dist) + diet + foraging strategy
+  M3b_res_beak = k | vint(m1, m2, N) ~
+    pair_age_z + sympatry_z + sqrt_beak.PCA_dist_z + diet_z + forag_strat_z,
+
+  # 5. Ecological specialization (Levins)
+  M4_specialization = k | vint(m1, m2, N) ~
+    pair_age_z + sympatry_z + diet_spec_mean_z + forag_spec_mean_z,
+
+  # 6. Energy: sqrt(canopy_height)
+  M5a_energy_canopy = k | vint(m1, m2, N) ~
+    pair_age_z + sympatry_z + sqrt_canopy_height_z,
+
+  # 7. Energy: local NDVI
+  M5b_energy_ndvi = k | vint(m1, m2, N) ~
+    pair_age_z + sympatry_z + NDVI_loc_z,
+
+  # 8. Energy: resource demand (mean body mass)
+  M6_energy_mass = k | vint(m1, m2, N) ~
+    pair_age_z + sympatry_z + log_mass_mean_z
 )
 
-route.brm.fit.2 <- brm(
-  formula  = route.brm.models[[2]],
-  data     = route.model_df,
-  family   = fisher_hyper$family,
-  stanvars = fisher_hyper$stanvar,
-  prior    = model_priors,
-  init     = 0,     # Initializes all parameters at 0 for safe start
-  chains   = 4,
-  iter     = 3000,
-  warmup   = 2000,
-  cores    = 4,
-  file     = file.path(out_dir, "route_brm_fit_2")
+### + fit models ----
+out_dir_route <- here::here("output", "brms_fits/route_level")
+dir.create(out_dir_route, recursive = TRUE, showWarnings = FALSE)
+
+route.brm.fits <- purrr::imap(route.brm.models, function(form, m_name) {
+  message(sprintf("Fitting route_%s ...", m_name))
+  brm(
+    formula    = form,
+    data       = route.model_df,
+    family     = fisher_hyper$family,
+    stanvars   = fisher_hyper$stanvar,
+    prior      = model_priors,
+    init       = 0,     # Initializes all parameters at 0 for safe start
+    chains     = 4,
+    iter       = 3000,
+    warmup     = 1500,
+    cores      = 4,
+    control    = list(adapt_delta = 0.95),
+    file       = file.path(out_dir_route, paste0("route_", m_name)),
+    file_refit = "on_change"
+  )
+})
+
+summary(route.brm.fits$M1_age_range)
+fixef(route.brm.fits$M1_age_range)
+fixef(route_M3c_res_beak_axes)
+plot(route_M3c_res_beak_axes)
+# Model inspection
+route_check <- inspect_brms_models(
+  fit_list         = route.brm.fits,
+  include_intercept = FALSE,
+  focal_only        = FALSE,   # set TRUE to hide repeated pair_age_z / sympatry_z in M2–M6
+  show_trace_plots  = FALSE,   # set TRUE to step through plot(fit) in RStudio
+  save_trace_pdf    = here::here("output", "figures", "route_brms_traceplots.pdf")
 )
 
-route.brm.fit.3 <- brm(
-  formula  = route.brm.models[[3]],
-  data     = route.model_df,
-  family   = fisher_hyper$family,
-  stanvars = fisher_hyper$stanvar,
-  prior    = model_priors,
-  init     = 0,     # Initializes all parameters at 0 for safe start
-  chains   = 4,
-  iter     = 3000,
-  warmup   = 2000,
-  cores    = 4,
-  file     = file.path(out_dir, "route_brm_fit_3")
+# 1. Check convergence (want max_rhat <= 1.01 and n_divergent == 0)
+print(route_check$diagnostics)
+
+# 2. View full fixef() table across all 8 models
+print(route_check$fixef_table, n = Inf)
+
+# 3. Display the structured forest plot
+print(route_check$forest_plot)
+
+ggplot2::ggsave(
+  filename = here::here("output", "figures", "route_brms_forestplot.pdf"),
+  plot     = route_check$forest_plot,
+  width    = 10,
+  height   = 9,
+  units    = "in"
 )
-
-route.brm.fit.4 <- brm(
-  formula  = route.brm.models[[4]],
-  data     = route.model_df,
-  family   = fisher_hyper$family,
-  stanvars = fisher_hyper$stanvar,
-  prior    = model_priors,
-  init     = 0,     # Initializes all parameters at 0 for safe start
-  chains   = 4,
-  iter     = 3000,
-  warmup   = 2000,
-  cores    = 4,
-  file     = file.path(out_dir, "route_brm_fit_4")
-)
-
-route.brm.fit.5 <- brm(
-  formula  = route.brm.models[[5]],
-  data     = route.model_df,
-  family   = fisher_hyper$family,
-  stanvars = fisher_hyper$stanvar,
-  prior    = model_priors,
-  init     = 0,     # Initializes all parameters at 0 for safe start
-  chains   = 4,
-  iter     = 3000,
-  warmup   = 2000,
-  cores    = 4,
-  file     = file.path(out_dir, "route_brm_fit_5")
-)
-
-route.brm.fit.6 <- brm(
-  formula  = route.brm.models[[6]],
-  data     = route.model_df,
-  family   = fisher_hyper$family,
-  stanvars = fisher_hyper$stanvar,
-  prior    = model_priors,
-  init     = 0,     # Initializes all parameters at 0 for safe start
-  chains   = 4,
-  iter     = 3000,
-  warmup   = 2000,
-  cores    = 4,
-  file     = file.path(out_dir, "route_brm_fit_6")
-)
-
-route.brm.fit.7 <- brm(
-  formula  = route.brm.models[[7]],
-  data     = route.model_df,
-  family   = fisher_hyper$family,
-  stanvars = fisher_hyper$stanvar,
-  prior    = model_priors,
-  init     = 0,     # Initializes all parameters at 0 for safe start
-  chains   = 4,
-  iter     = 3000,
-  warmup   = 2000,
-  cores    = 4,
-  file     = file.path(out_dir, "route_brm_fit_7")
-)
-
-route.brm.fit.8 <- brm(
-  formula  = route.brm.models[[8]],
-  data     = route.model_df,
-  family   = fisher_hyper$family,
-  stanvars = fisher_hyper$stanvar,
-  prior    = model_priors,
-  init     = 0,     # Initializes all parameters at 0 for safe start
-  chains   = 4,
-  iter     = 3000,
-  warmup   = 2000,
-  cores    = 4,
-  file     = file.path(out_dir, "route_brm_fit_8")
-)
-
-
-route.brm.fit.9 <- brm(
-  formula  = route.brm.models[[9]],
-  data     = route.model_df,
-  family   = fisher_hyper$family,
-  stanvars = fisher_hyper$stanvar,
-  prior    = model_priors,
-  init     = 0,     # Initializes all parameters at 0 for safe start
-  chains   = 4,
-  iter     = 3000,
-  warmup   = 2000,
-  cores    = 4,
-  file     = file.path(out_dir, "route_brm_fit_9")
-)
-
-route.brm.fit.10 <- brm(
-  formula  = route.brm.models[[10]],
-  data     = route.model_df,
-  family   = fisher_hyper$family,
-  stanvars = fisher_hyper$stanvar,
-  prior    = model_priors,
-  init     = 0,     # Initializes all parameters at 0 for safe start
-  chains   = 4,
-  iter     = 3000,
-  warmup   = 2000,
-  cores    = 4,
-  file     = file.path(out_dir, "route_brm_fit_10")
-)
-
-summary(route.brm.fit.1)
-fixef(route.brm.fit.10)
-plot(route.brm.fit.2)
-#bayesplot::mcmc_pairs(route.brm.fit.2)
-
 
 # 3. Stop-scale model -----------------------------------------------
 
 # Sanity checks for physical bounds
-stopifnot(all(stop_data$k >= (stop_data$m1 + stop_data$m2 - stop_data$N)))
-stopifnot(all(stop_data$k <= stop_data$m1))
-stopifnot(all(stop_data$k <= stop_data$m2))
-stopifnot(all(stop_data$N > 0))
+stopifnot(all(syntopy_predictors$stop_data$k >= (syntopy_predictors$stop_data$m1 + syntopy_predictors$stop_data$m2 - syntopy_predictors$stop_data$N)))
+stopifnot(all(syntopy_predictors$stop_data$k <= syntopy_predictors$stop_data$m1))
+stopifnot(all(syntopy_predictors$stop_data$k <= syntopy_predictors$stop_data$m2))
+stopifnot(all(syntopy_predictors$stop_data$N > 0))
 
-# Join stop_data with range_metrics by species pair (sp1 and sp2)
+# Join stop_data with predictors by pair_id and RTENO
 stop.model_df <- syntopy_predictors$stop_data |>
-  dplyr::left_join(syntopy_predictors$age.range.pred, by = "pair_id") |>
-  dplyr::left_join(syntopy_predictors$res.partition.pred, by = "pair_id") |>
+  dplyr::left_join(age_range_z,     by = "pair_id", relationship = "many-to-one") |>
+  dplyr::left_join(res_partition_z, by = "pair_id", relationship = "many-to-one") |>
+  dplyr::left_join(pair_hab_z,      by = "pair_id", relationship = "many-to-one") |>
   dplyr::left_join(
-    syntopy_predictors$stop_data_environment |>
-      dplyr::select(sp1, sp2, RTENO, NDVI_loc, canopy_height),
-    by = c("sp1", "sp2", "RTENO")
+    syntopy_predictors$stop_habitat_energy_pred |>
+      dplyr::select(pair_id, RTENO, NDVI_loc, canopy_height),
+    by = c("pair_id", "RTENO"),
+    relationship = "one-to-one"
+  ) |>
+  dplyr::mutate(
+    sqrt_canopy_height_z = z(sqrt(canopy_height)),
+    NDVI_loc_z           = z(NDVI_loc)
   )
 
-stop.model_df <- stop.model_df |>
-  dplyr::mutate(
-    pair_age_z          = z(pair_age),
-    sympatry_z          = z(sympatry),
-    symmetry_z          = z(symmetry),
-    sqrt_cen_dist_z     = z(sqrt(cen_dist)),
-    mass_diff_z         = z(mass_diff),
-    sqrt_mass_diff_z    = z(sqrt(mass_diff)),
-    diet_z              = z(diet),
-    sqrt_diet_z         = z(sqrt(diet)),
-    forag_strat_z       = z(forag_strat),
-    sqrt_beak.PC1_diff_z     = z(sqrt(beak.PC1_diff)),
-    sqrt_beak.PC2_diff_z     = z(sqrt(beak.PC2_diff)),
-    sqrt_beak.PC3_diff_z     = z(sqrt(beak.PC3_diff)),
-    sqrt_beak.PCA_dist_z     = z(sqrt(beak.PCA_dist)),
-    canopy_height_z     = z(canopy_height),
-    sqrt_canopy_height_z = z(sqrt(canopy_height)),
-    NDVI_loc_z          = z(NDVI_loc)
-  )
 ### + model formulas ----
 stop.brm.models <- list(
   # 1. Age-range metrics
-  k | vint(m1, m2, N) ~
+  M1_age_range = k | vint(m1, m2, N) ~
     pair_age_z + sympatry_z + symmetry_z + sqrt_cen_dist_z + (1 | pair_id),
 
-  # 2. Resource partitioning: body mass + diet
-  k | vint(m1, m2, N) ~
-    pair_age_z + sympatry_z + mass_diff_z + diet_z + (1 | pair_id),
+  # 2. Habitat selection
+  M2_habitat = k | vint(m1, m2, N) ~
+    pair_age_z + sympatry_z + hab_diff_z + (1 | pair_id),
 
-  # 3. Resource partitioning: body mass + foraging strategy
-  k | vint(m1, m2, N) ~
-    pair_age_z + sympatry_z + mass_diff_z + forag_strat_z + (1 | pair_id),
+  # 3. Resource partitioning: sqrt(mass_diff) + diet + foraging strategy
+  M3a_res_mass = k | vint(m1, m2, N) ~
+    pair_age_z + sympatry_z + sqrt_mass_diff_z + diet_z + forag_strat_z + (1 | pair_id),
 
-  # 4. Resource partitioning: sqrt(mass_diff) + foraging strategy
-  k | vint(m1, m2, N) ~
-    pair_age_z + sympatry_z + sqrt_mass_diff_z + forag_strat_z + (1 | pair_id),
+  # 4. Resource partitioning: sqrt(beak.PCA_dist) + diet + foraging strategy
+  M3b_res_beak = k | vint(m1, m2, N) ~
+    pair_age_z + sympatry_z + sqrt_beak.PCA_dist_z + diet_z + forag_strat_z + (1 | pair_id),
 
-  # 5. Resource partitioning: sqrt(beak.PC1_diff) + foraging strategy
-  k | vint(m1, m2, N) ~
-    pair_age_z + sympatry_z + sqrt_beak.PC1_diff_z + forag_strat_z + (1 | pair_id),
+  # 5. Ecological specialization (Levins)
+  M4_specialization = k | vint(m1, m2, N) ~
+    pair_age_z + sympatry_z + diet_spec_mean_z + forag_spec_mean_z + (1 | pair_id),
 
-  # 6. Resource partitioning: sqrt(beak.PC1_diff) + sqrt(beak.PC2_diff) + sqrt(beak.PC3_diff)
-  k | vint(m1, m2, N) ~
-    pair_age_z + sympatry_z + sqrt_beak.PC1_diff_z + sqrt_beak.PC2_diff_z + sqrt_beak.PC3_diff_z + (1 | pair_id),
-
-  # 7. Resource partitioning: sqrt(beak.PCA_dist) + foraging strategy
-  k | vint(m1, m2, N) ~
-    pair_age_z + sympatry_z + sqrt_beak.PCA_dist_z + forag_strat_z + (1 | pair_id),
-
-  # 8. Energy: canopy height
-  k | vint(m1, m2, N) ~
-    pair_age_z + sympatry_z + canopy_height_z + (1 | pair_id),
-
-  # 9. Energy: sqrt(canopy_height)
-  k | vint(m1, m2, N) ~
+  # 6. Energy: sqrt(canopy_height)
+  M5a_energy_canopy = k | vint(m1, m2, N) ~
     pair_age_z + sympatry_z + sqrt_canopy_height_z + (1 | pair_id),
 
-  # 10. Energy: local NDVI
-  k | vint(m1, m2, N) ~
-    pair_age_z + sympatry_z + NDVI_loc_z + (1 | pair_id)
+  # 7. Energy: local NDVI
+  M5b_energy_ndvi = k | vint(m1, m2, N) ~
+    pair_age_z + sympatry_z + NDVI_loc_z + (1 | pair_id),
+
+  # 8. Energy: resource demand (mean body mass)
+  M6_energy_mass = k | vint(m1, m2, N) ~
+    pair_age_z + sympatry_z + log_mass_mean_z + (1 | pair_id)
 )
 
 ### + fit models ----
-out_dir <- here::here("output", "brms_fits/stop_level")
-dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+out_dir_stop <- here::here("output", "brms_fits/stop_level")
+dir.create(out_dir_stop, recursive = TRUE, showWarnings = FALSE)
 
-model_priors <- c(
-  prior(normal(0, 3), class = "b"),        # Prior for predictors
-  prior(normal(0, 3), class = "Intercept") # Prior for the Intercept
+stop.brm.fits <- purrr::imap(stop.brm.models, function(form, m_name) {
+  message(sprintf("Fitting stop_%s ...", m_name))
+  brm(
+    formula    = form,
+    data       = stop.model_df,
+    family     = fisher_hyper$family,
+    stanvars   = fisher_hyper$stanvar,
+    prior      = model_priors,
+    init       = 0,     # Initializes all parameters at 0 for safe start
+    chains     = 4,
+    iter       = 3000,
+    warmup     = 1500,
+    cores      = 4,
+    control    = list(adapt_delta = 0.95),
+    file       = file.path(out_dir_stop, paste0("stop_", m_name)),
+    file_refit = "on_change"
+  )
+})
+
+summary(stop.brm.fits$M1_age_range)
+fixef(stop.brm.fits$M1_age_range)
+summary(stop.brm.fits$M3a_res_mass)
+fixef(stop.brm.fits$M6_energy_mass)
+plot(stop.brm.fits$M3b_res_beak)
+#bayesplot::mcmc_pairs(stop.brm.fits$M2_habitat)
+
+
+# 1. Check convergence (want max_rhat <= 1.01 and n_divergent == 0)
+stop_check <- inspect_brms_models(
+  fit_list         = stop.brm.fits,
+  include_intercept = FALSE,
+  focal_only        = FALSE,   # set TRUE to hide repeated pair_age_z / sympatry_z in M2–M6
+  show_trace_plots  = FALSE,   # set TRUE to step through plot(fit) in RStudio
+  save_trace_pdf    = here::here("output", "figures", "stop_brms_traceplots.pdf")
+)
+# 2. View full fixef() table across all 8 models
+print(stop_check$fixef_table, n = Inf)
+
+# 3. Display the structured forest plot
+print(stop_check$forest_plot)
+
+ggplot2::ggsave(
+  filename = here::here("output", "figures", "stop_brms_forestplot.pdf"),
+  plot     = stop_check$forest_plot +
+    ggplot2::labs(title = "Stop-Scale brms Models: Posterior Estimates (95% CrI)"),
+  width    = 10,
+  height   = 9,
+  units    = "in"
 )
 
-stop.brm.fit.1 <- brm(
-  formula  = stop.brm.models[[1]],
-  data     = stop.model_df,
-  family   = fisher_hyper$family,
-  stanvars = fisher_hyper$stanvar,
-  prior    = model_priors,
-  init     = 0,     # Initializes all parameters at 0 for safe start
-  chains   = 4,
-  iter     = 3000,
-  warmup   = 2000,
-  cores    = 4,
-  file     = file.path(out_dir, "stop_brm_fit_1")
-)
+# 4. Model comparison and check -------------------------------------------------------
 
-stop.brm.fit.2 <- brm(
-  formula  = stop.brm.models[[2]],
-  data     = stop.model_df,
-  family   = fisher_hyper$family,
-  stanvars = fisher_hyper$stanvar,
-  prior    = model_priors,
-  init     = 0,     # Initializes all parameters at 0 for safe start
-  chains   = 4,
-  iter     = 3000,
-  warmup   = 2000,
-  cores    = 4,
-  file     = file.path(out_dir, "stop_brm_fit_2")
-)
-
-stop.brm.fit.3 <- brm(
-  formula  = stop.brm.models[[3]],
-  data     = stop.model_df,
-  family   = fisher_hyper$family,
-  stanvars = fisher_hyper$stanvar,
-  prior    = model_priors,
-  init     = 0,     # Initializes all parameters at 0 for safe start
-  chains   = 4,
-  iter     = 3000,
-  warmup   = 2000,
-  cores    = 4,
-  file     = file.path(out_dir, "stop_brm_fit_3")
-)
-
-stop.brm.fit.4 <- brm(
-  formula  = stop.brm.models[[4]],
-  data     = stop.model_df,
-  family   = fisher_hyper$family,
-  stanvars = fisher_hyper$stanvar,
-  prior    = model_priors,
-  init     = 0,     # Initializes all parameters at 0 for safe start
-  chains   = 4,
-  iter     = 3000,
-  warmup   = 2000,
-  cores    = 4,
-  file     = file.path(out_dir, "stop_brm_fit_4")
-)
-
-stop.brm.fit.5 <- brm(
-  formula  = stop.brm.models[[5]],
-  data     = stop.model_df,
-  family   = fisher_hyper$family,
-  stanvars = fisher_hyper$stanvar,
-  prior    = model_priors,
-  init     = 0,     # Initializes all parameters at 0 for safe start
-  chains   = 4,
-  iter     = 3000,
-  warmup   = 2000,
-  cores    = 4,
-  file     = file.path(out_dir, "stop_brm_fit_5")
-)
-
-stop.brm.fit.6 <- brm(
-  formula  = stop.brm.models[[6]],
-  data     = stop.model_df,
-  family   = fisher_hyper$family,
-  stanvars = fisher_hyper$stanvar,
-  prior    = model_priors,
-  init     = 0,     # Initializes all parameters at 0 for safe start
-  chains   = 4,
-  iter     = 3000,
-  warmup   = 2000,
-  cores    = 4,
-  file     = file.path(out_dir, "stop_brm_fit_6")
-)
-
-stop.brm.fit.7 <- brm(
-  formula  = stop.brm.models[[7]],
-  data     = stop.model_df,
-  family   = fisher_hyper$family,
-  stanvars = fisher_hyper$stanvar,
-  prior    = model_priors,
-  init     = 0,     # Initializes all parameters at 0 for safe start
-  chains   = 4,
-  iter     = 3000,
-  warmup   = 2000,
-  cores    = 4,
-  file     = file.path(out_dir, "stop_brm_fit_7")
-)
-
-stop.brm.fit.8 <- brm(
-  formula  = stop.brm.models[[8]],
-  data     = stop.model_df,
-  family   = fisher_hyper$family,
-  stanvars = fisher_hyper$stanvar,
-  prior    = model_priors,
-  init     = 0,     # Initializes all parameters at 0 for safe start
-  chains   = 4,
-  iter     = 3000,
-  warmup   = 2000,
-  cores    = 4,
-  file     = file.path(out_dir, "stop_brm_fit_8")
-)
-
-stop.brm.fit.9 <- brm(
-  formula  = stop.brm.models[[9]],
-  data     = stop.model_df,
-  family   = fisher_hyper$family,
-  stanvars = fisher_hyper$stanvar,
-  prior    = model_priors,
-  init     = 0,     # Initializes all parameters at 0 for safe start
-  chains   = 4,
-  iter     = 3000,
-  warmup   = 2000,
-  cores    = 4,
-  file     = file.path(out_dir, "stop_brm_fit_9")
-)
-
-stop.brm.fit.10 <- brm(
-  formula  = stop.brm.models[[10]],
-  data     = stop.model_df,
-  family   = fisher_hyper$family,
-  stanvars = fisher_hyper$stanvar,
-  prior    = model_priors,
-  init     = 0,     # Initializes all parameters at 0 for safe start
-  chains   = 4,
-  iter     = 3000,
-  warmup   = 2000,
-  cores    = 4,
-  file     = file.path(out_dir, "stop_brm_fit_10")
-)
-
-summary(stop.brm.fit.4)
-fixef(stop.brm.fit.10)
-plot(stop.brm.fit.7)
-#bayesplot::mcmc_pairs(route.brm.fit.2)
-
-summary(stop_brm_fit_3)
-fixef(stop_brm_fit_3)
-plot(stop_brm_fit_3)
-
+# https://ofelipebandeira.medium.com/are-you-sure-your-posterior-makes-sense-97b396ba0ea5

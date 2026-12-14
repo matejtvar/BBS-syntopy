@@ -314,7 +314,8 @@ pair_mass_diff <- pair_traits_wide |>
     sp2 = Species2_sp2,
     mass_1 = Mass_sp1,
     mass_2 = Mass_sp2,
-    mass_diff = abs(log10(Mass_sp1) - log10(Mass_sp2))
+    mass_diff = abs(log10(Mass_sp1) - log10(Mass_sp2)),
+    mass_mean = (Mass_sp1 + Mass_sp2) / 2
   )
 
 ### PCA of beak differences ----
@@ -415,10 +416,13 @@ route_habitat_energy_pred <- pair_habitat_diff |>
   dplyr::left_join(route_data_environment |>
          dplyr::select(pair_id, NDVI_loc, NDVI_reg, canopy_height), by = "pair_id")
 
-stop_habitat_energy_pred <- pair_habitat_diff |>
-  dplyr::select(pair_id, hab_diff, sp1, sp2) |>
-  dplyr::left_join(stop_data_environment |>
-         dplyr::select(pair_id, sp1, sp2, NDVI_loc, NDVI_reg, canopy_height), by = c("pair_id", "sp1", "sp2"))
+stop_habitat_energy_pred <- stop_data_environment |>
+  dplyr::select(pair_id, RTENO, NDVI_loc, NDVI_reg, canopy_height) |>
+  dplyr::left_join(
+    pair_habitat_diff |> dplyr::select(pair_id, hab_diff),
+    by = "pair_id",
+    relationship = "many-to-one"
+  )
 
 write.csv(age_range_pred, "output/predictors/AgeRange.csv")
 write.csv(res_partition_pred, "output/predictors/ResourcePartition.csv")
