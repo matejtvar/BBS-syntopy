@@ -429,6 +429,10 @@ write.csv(res_partition_pred, "output/predictors/ResourcePartition.csv")
 write.csv(route_habitat_energy_pred, "output/predictors/RouteHabitatEnergy.csv")
 write.csv(stop_habitat_energy_pred, "output/predictors/StopHabitatEnergy.csv")
 
+write.csv(route_data, "output/data/RouteData.csv")
+
+write.csv(stop_data, "output/data/StopData.csv")
+
 list(
   route_data = route_data,
   stop_data = stop_data,
